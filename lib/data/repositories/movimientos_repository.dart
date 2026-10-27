@@ -1,0 +1,68 @@
+import 'package:drift/drift.dart';
+
+import '../database/app_database.dart';
+import '../models/movimiento_detalle.dart';
+
+/// Acceso a los movimientos.
+///
+/// Los repositorios son la única parte de la app que conoce SQL/drift. Las
+/// pantallas solo ven métodos con nombres claros (observarEnRango, insertar…).
+class MovimientosRepository {
+  MovimientosRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// Movimientos entre [desde] (incluido) y [hasta] (excluido), del más
+  /// reciente al más antiguo. Si [cuentaId] no es nulo, solo los de esa
+  /// cuenta (como origen o como destino de una transferencia).
+  ///
+  /// Devuelve un Stream: cada vez que cambia la tabla, drift vuelve a
+  /// ejecutar la consulta y emite la lista nueva. Por eso la pantalla
+  /// principal se actualiza sola al guardar un gasto.
+  Stream<List<MovimientoDetalle>> observarEnRango({
+    DateTime? desde,
+    DateTime? hasta,
+    int? cuentaId,
+  }) {
+    final m = _db.movimientos;
+    // La tabla de cuentas aparece dos veces (origen y destino), así que la
+    // segunda necesita un alias.
+    final destino = _db.alias(_db.cuentas, 'destino');
+
+    final consulta = _db.select(m).join([
+      innerJoin(_db.cuentas, _db.cuentas.id.equalsExp(m.cuentaId)),
+      leftOuterJoin(_db.categorias, _db.categorias.id.equalsExp(m.categoriaId)),
+      leftOuterJoin(destino, destino.id.equalsExp(m.cuentaDestinoId)),
+    ]);
+
+    final condiciones = <Expression<bool>>[
+      if (desde != null) m.fecha.isBiggerOrEqualValue(desde),
+      if (hasta != null) m.fecha.isSmallerThanValue(hasta),
+      if (cuentaId != null)
+        m.cuentaId.equals(cuentaId) | m.cuentaDestinoId.equals(cuentaId),
+    ];
+    if (condiciones.isNotEmpty) {
+      consulta.where(condiciones.reduce((a, b) => a & b));
+    }
+    consulta.orderBy([OrderingTerm.desc(m.fecha), OrderingTerm.desc(m.id)]);
+
+    return consulta.watch().map(
+      (filas) => [
+        for (final fila in filas)
+          MovimientoDetalle(
+            movimiento: fila.readTable(m),
+            cuenta: fila.readTable(_db.cuentas),
+            categoria: fila.readTableOrNull(_db.categorias),
+            cuentaDestino: fila.readTableOrNull(destino),
+          ),
+      ],
+    );
+  }
+
+  /// Inserta y devuelve el id nuevo.
+  Future<int> insertar(MovimientosCompanion movimiento) =>
+      _db.into(_db.movimientos).insert(movimiento);
+
+  Future<void> borrar(int id) =>
+      (_db.delete(_db.movimientos)..where((t) => t.id.equals(id))).go();
+}
