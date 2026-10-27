@@ -42,6 +42,19 @@ final cuentasProvider = StreamProvider<List<Cuenta>>(
   (ref) => ref.watch(cuentasRepositoryProvider).observarActivas(),
 );
 
+final cuentasArchivadasProvider = StreamProvider<List<Cuenta>>(
+  (ref) => ref.watch(cuentasRepositoryProvider).observarArchivadas(),
+);
+
+final categoriasArchivadasProvider = StreamProvider<List<Categoria>>(
+  (ref) => ref.watch(categoriasRepositoryProvider).observarArchivadas(),
+);
+
+/// Saldo actual de cada cuenta (id → céntimos).
+final saldosCuentasProvider = StreamProvider<Map<int, int>>(
+  (ref) => ref.watch(cuentasRepositoryProvider).observarSaldos(),
+);
+
 /// Todas las categorías activas (de gasto y de ingreso).
 final categoriasProvider = StreamProvider<List<Categoria>>(
   (ref) => ref.watch(categoriasRepositoryProvider).observarActivas(),

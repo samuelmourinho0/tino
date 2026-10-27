@@ -114,6 +114,13 @@ void main() {
       expect(teclear('12+3').tieneOperacion, isTrue);
     });
 
+    test('cargar sustituye lo escrito', () {
+      final c = teclear('5+3');
+      c.cargar(1999);
+      expect(c.texto, '19,99');
+      expect(c.resultado, 1999);
+    });
+
     test('desdeCentimos', () {
       expect(Calculadora.desdeCentimos(1250).texto, '12,50');
       expect(Calculadora.desdeCentimos(700).texto, '7');

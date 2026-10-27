@@ -2,12 +2,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/colores_tino.dart';
-import '../../../core/utils/fechas.dart';
-import '../../../data/database/app_database.dart';
-import '../../../providers/datos_providers.dart';
-import '../../../widgets/icono_circular.dart';
-import '../../../widgets/pulsable.dart';
+import '../core/theme/colores_tino.dart';
+import '../core/utils/dinero.dart';
+import '../core/utils/fechas.dart';
+import '../data/database/app_database.dart';
+import '../providers/datos_providers.dart';
+import 'icono_circular.dart';
+import 'pulsable.dart';
 
 // Hojas inferiores (bottom sheets) para elegir categoría, cuenta y fecha.
 // Cada función abre la hoja y devuelve lo elegido, o null si se cierra sin
@@ -128,28 +129,89 @@ class _CeldaCategoria extends StatelessWidget {
   }
 }
 
-/// Lista de cuentas activas.
+/// Lista de cuentas activas, con su saldo actual.
 Future<Cuenta?> mostrarSelectorCuenta(
   BuildContext context, {
   int? seleccionadaId,
-}) {
-  return showModalBottomSheet<Cuenta>(
+}) async {
+  final eleccion = await showModalBottomSheet<({Cuenta? cuenta})>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (_) => _SelectorCuenta(seleccionadaId: seleccionadaId),
   );
+  return eleccion?.cuenta;
+}
+
+/// Como [mostrarSelectorCuenta], pero con "Todas las cuentas" al principio.
+///
+/// Devuelve un record para distinguir dos casos que con un simple `int?` se
+/// confundirían: null si se cierra sin elegir, y `(cuentaId: null)` si se
+/// elige "Todas".
+Future<({int? cuentaId})?> mostrarFiltroCuenta(
+  BuildContext context, {
+  int? seleccionadaId,
+}) async {
+  final eleccion = await showModalBottomSheet<({Cuenta? cuenta})>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) =>
+        _SelectorCuenta(seleccionadaId: seleccionadaId, conTodas: true),
+  );
+  return eleccion == null ? null : (cuentaId: eleccion.cuenta?.id);
 }
 
 class _SelectorCuenta extends ConsumerWidget {
-  const _SelectorCuenta({this.seleccionadaId});
+  const _SelectorCuenta({this.seleccionadaId, this.conTodas = false});
 
   final int? seleccionadaId;
+  final bool conTodas;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colores = context.colores;
     final cuentas = ref.watch(cuentasProvider).value ?? const [];
+    final saldos = ref.watch(saldosCuentasProvider).value ?? const {};
+    final total = cuentas
+        .where((c) => c.incluidaEnTotal)
+        .fold(0, (suma, c) => suma + (saldos[c.id] ?? 0));
     final media = MediaQuery.of(context);
+    final check = Icon(
+      Icons.check_circle_rounded,
+      color: Theme.of(context).colorScheme.primary,
+    );
+
+    Widget fila({
+      required Widget icono,
+      required String nombre,
+      required int saldo,
+      required bool seleccionada,
+      required VoidCallback onTap,
+    }) {
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        leading: icono,
+        title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              formatearImporte(saldo),
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: saldo < 0 ? colores.gasto : colores.textoSuave,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            // Hueco fijo para el check: así los saldos quedan alineados.
+            SizedBox(width: 32, child: seleccionada ? check : null),
+          ],
+        ),
+        onTap: onTap,
+      );
+    }
+
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.72),
       child: Column(
@@ -161,21 +223,27 @@ class _SelectorCuenta extends ConsumerWidget {
               shrinkWrap: true,
               padding: EdgeInsets.only(bottom: 12 + media.padding.bottom),
               children: [
+                if (conTodas)
+                  fila(
+                    icono: IconoCircular(
+                      icono: 'cartera',
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    nombre: 'Todas las cuentas',
+                    saldo: total,
+                    seleccionada: seleccionadaId == null,
+                    onTap: () => Navigator.pop(context, (cuenta: null)),
+                  ),
                 for (final cuenta in cuentas)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                    leading: IconoCircular(
+                  fila(
+                    icono: IconoCircular(
                       icono: cuenta.icono,
                       color: Color(cuenta.color),
                     ),
-                    title: Text(cuenta.nombre),
-                    trailing: cuenta.id == seleccionadaId
-                        ? Icon(
-                            Icons.check_circle_rounded,
-                            color: Theme.of(context).colorScheme.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.pop(context, cuenta),
+                    nombre: cuenta.nombre,
+                    saldo: saldos[cuenta.id] ?? cuenta.saldoInicial,
+                    seleccionada: cuenta.id == seleccionadaId,
+                    onTap: () => Navigator.pop(context, (cuenta: cuenta)),
                   ),
               ],
             ),

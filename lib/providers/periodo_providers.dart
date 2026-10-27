@@ -17,6 +17,10 @@ class PeriodoNotifier extends Notifier<Periodo> {
   void anterior() => state = state.anterior();
   void siguiente() => state = state.siguiente();
   void cambiar(Periodo periodo) => state = periodo;
+  void cambiarTipo(TipoPeriodo tipo) => state = state.cambiarTipo(tipo);
+
+  /// Vuelve al periodo (del mismo tipo) que contiene a hoy.
+  void irAHoy() => state = state.conFecha(DateTime.now());
 }
 
 final periodoProvider = NotifierProvider<PeriodoNotifier, Periodo>(

@@ -16,10 +16,16 @@ class FilaMovimiento extends StatelessWidget {
     super.key,
     required this.detalle,
     this.mostrarCategoria = true,
+    this.cuentaReferenciaId,
   });
 
   final MovimientoDetalle detalle;
   final bool mostrarCategoria;
+
+  /// Cuenta desde la que se mira (la del filtro de la pantalla principal).
+  /// Una transferencia que sale de ella se ve en negativo y una que llega,
+  /// en positivo. Sin filtro se muestra sin signo.
+  final int? cuentaReferenciaId;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +45,10 @@ class FilaMovimiento extends StatelessWidget {
     final (color, importe) = switch (detalle.tipo) {
       TipoMovimiento.gasto => (colores.gasto, -m.importe),
       TipoMovimiento.ingreso => (colores.ingreso, m.importe),
-      TipoMovimiento.transferencia => (colores.transferencia, m.importe),
+      TipoMovimiento.transferencia => (
+        colores.transferencia,
+        m.cuentaId == cuentaReferenciaId ? -m.importe : m.importe,
+      ),
     };
 
     return ConstrainedBox(
@@ -83,7 +92,10 @@ class FilaMovimiento extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Text(
-              formatearImporte(importe, conSigno: !esTransferencia),
+              formatearImporte(
+                importe,
+                conSigno: !esTransferencia || cuentaReferenciaId != null,
+              ),
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,

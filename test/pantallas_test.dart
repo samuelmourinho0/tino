@@ -1,86 +1,36 @@
-import 'package:drift/drift.dart' hide isNull;
-import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/date_symbol_data_local.dart';
-import 'package:tino/app.dart';
 import 'package:tino/core/router.dart';
+import 'package:tino/core/utils/dinero.dart';
 import 'package:tino/data/database/app_database.dart';
-import 'package:tino/providers/datos_providers.dart';
+import 'package:tino/data/models/periodo.dart';
+import 'package:tino/features/inicio/widgets/deslizador_periodo.dart';
 
-/// Pantallas de iPhone en puntos, con sus márgenes seguros
-/// (isla dinámica / notch arriba, barra de inicio abajo).
-const _iphones = {
-  'iPhone SE': (Size(375, 667), EdgeInsets.only(top: 20)),
-  'iPhone 13 mini': (Size(375, 812), EdgeInsets.only(top: 50, bottom: 34)),
-  'iPhone 17 Pro Max': (Size(440, 956), EdgeInsets.only(top: 62, bottom: 34)),
-};
+import 'ayudantes.dart';
 
 void main() {
-  setUpAll(() async {
-    await initializeDateFormatting('es_ES');
-    // Cada test crea su propia base de datos en memoria; es intencionado.
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-  });
+  setUpAll(prepararTests);
 
   for (final MapEntry(key: nombre, value: (tamano, margenes))
-      in _iphones.entries) {
+      in iphones.entries) {
     testWidgets('$nombre: las pantallas caben y se puede apuntar un gasto', (
       tester,
     ) async {
-      // Simula la pantalla del iPhone (los tests trabajan en píxeles).
-      const escala = 3.0;
-      tester.view.devicePixelRatio = escala;
-      tester.view.physicalSize = tamano * escala;
-      tester.view.padding = FakeViewPadding(
-        top: margenes.top * escala,
-        bottom: margenes.bottom * escala,
-      );
-      addTearDown(tester.view.reset);
-
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      simularPantalla(tester, tamano, margenes);
+      final db = baseDatosDePrueba();
       // Un ingreso y un gasto para que el anillo y la lista tengan datos.
-      final hoy = DateTime.now();
-      await db
-          .into(db.movimientos)
-          .insert(
-            MovimientosCompanion.insert(
-              tipo: TipoMovimiento.ingreso,
-              importe: 123456,
-              cuentaId: 1,
-              categoriaId: const Value(11),
-              fecha: hoy,
-            ),
-          );
-      await db
-          .into(db.movimientos)
-          .insert(
-            MovimientosCompanion.insert(
-              tipo: TipoMovimiento.gasto,
-              importe: 4590,
-              cuentaId: 2,
-              categoriaId: const Value(1),
-              fecha: hoy,
-              nota: const Value('Mercadona y algo más para la semana'),
-            ),
-          );
-
-      Future<void> esperar() async {
-        for (var i = 0; i < 10; i++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-      }
-
-      appRouter.go('/');
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [baseDatosProvider.overrideWithValue(db)],
-          child: const TinoApp(),
-        ),
+      await apuntar(db, TipoMovimiento.ingreso, 123456, categoriaId: 11);
+      await apuntar(
+        db,
+        TipoMovimiento.gasto,
+        4590,
+        cuentaId: 2,
+        categoriaId: 1,
+        nota: 'Mercadona y algo más para la semana',
       );
-      await esperar();
+      Future<void> esperar() => esperarEn(tester);
+
+      await montarApp(tester, db);
       // Si algo se desborda, Flutter lanza una excepción que aparece aquí.
       expect(tester.takeException(), isNull);
       expect(find.byTooltip('Comida/Súper'), findsOneWidget);
@@ -107,6 +57,55 @@ void main() {
       );
       expect(find.text('Deshacer'), findsOneWidget);
 
+      // --- Fase 2: periodo y cuenta ---------------------------------
+      final mesActual = Periodo.de(TipoPeriodo.mes);
+      final mesAnterior = mesActual.anterior();
+
+      await tester.tap(find.byTooltip('Periodo anterior'));
+      await esperar();
+      expect(find.text(mesAnterior.titulo()), findsOneWidget);
+      await tester.tap(find.byTooltip('Periodo siguiente'));
+      await esperar();
+      expect(find.text(mesActual.titulo()), findsOneWidget);
+
+      // Deslizar el anillo hacia la derecha → periodo anterior.
+      await tester.drag(find.byType(DeslizadorPeriodo), const Offset(250, 0));
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text(mesAnterior.titulo()), findsOneWidget);
+
+      // Hoja de periodos: a semana y de vuelta a mes (sigue en el
+      // mes anterior), y la flecha devuelve al actual.
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Periodo:')));
+      await esperar();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Semana'));
+      await esperar();
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Periodo:')));
+      await esperar();
+      await tester.tap(find.text('Mes'));
+      await esperar();
+      expect(find.text(mesAnterior.titulo()), findsOneWidget);
+      await tester.tap(find.byTooltip('Periodo siguiente'));
+      await esperar();
+      expect(find.text(mesActual.titulo()), findsOneWidget);
+
+      // Filtrar por Revolut: solo queda el gasto de 45,90 €.
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Cuenta:')));
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Todas las cuentas'), findsOneWidget);
+      await tester.tap(find.text('Revolut'));
+      await esperar();
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Ingresos 0,00.*gastos 45,90')),
+        findsOneWidget,
+      );
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Cuenta:')));
+      await esperar();
+      await tester.tap(find.text('Todas las cuentas'));
+      await esperar();
+
       // Botón "+": sin categoría, el botón principal la pide.
       appRouter.go('/nuevo?tipo=ingreso');
       await esperar();
@@ -123,9 +122,62 @@ void main() {
       await esperar();
       expect(tester.takeException(), isNull);
 
-      // Desmontar antes de cerrar la base de datos.
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 5));
-    }, timeout: const Timeout(Duration(seconds: 60)));
+      // --- Fase 2: editar, buscar, duplicar y borrar -----------------
+      final mercadona = find.textContaining('Mercadona');
+      await tester.tap(mercadona);
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Duplicar'), findsOneWidget);
+      await tester.tap(find.text('Editar'));
+      await esperar();
+      expect(find.text('Guardar cambios'), findsOneWidget);
+      expect(find.textContaining('45,90'), findsOneWidget);
+      await tester.longPress(find.bySemanticsLabel('borrar')); // borra todo
+      for (final tecla in ['5', '0']) {
+        await tester.tap(find.bySemanticsLabel(tecla));
+      }
+      await tester.tap(find.text('Guardar cambios'));
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Cambios guardados'), findsOneWidget);
+      expect(find.text('${signoMenos}50,00\u00A0€'), findsOneWidget);
+
+      // Buscar "mercadona" deja solo ese movimiento.
+      await tester.tap(find.byTooltip('Buscar'));
+      await esperar();
+      await tester.enterText(
+        find.byType(CupertinoSearchTextField),
+        'mercadona',
+      );
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Nómina'), findsNothing);
+      expect(mercadona, findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await esperar();
+      expect(find.text('Nómina'), findsOneWidget);
+
+      // Duplicar: se abre relleno con fecha de hoy y se guarda una copia.
+      await tester.tap(mercadona);
+      await esperar();
+      await tester.tap(find.text('Duplicar'));
+      await esperar();
+      await tester.tap(find.text('Guardar'));
+      await esperar();
+      expect(mercadona, findsNWidgets(2));
+
+      // Deslizar a la izquierda borra; "Deshacer" lo devuelve.
+      await tester.drag(mercadona.first, const Offset(-500, 0));
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Movimiento borrado'), findsOneWidget);
+      expect(mercadona, findsOneWidget);
+      await tester.tap(find.text('Deshacer').last);
+      await esperar();
+      expect(mercadona, findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      await desmontarApp(tester);
+    }, timeout: const Timeout(Duration(seconds: 90)));
   }
 }

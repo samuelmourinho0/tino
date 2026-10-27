@@ -18,10 +18,12 @@ import '../../providers/datos_providers.dart';
 import '../../providers/periodo_providers.dart';
 import '../../widgets/icono_circular.dart';
 import '../../widgets/pulsable.dart';
+import '../../widgets/selectores.dart';
 import '../inicio/widgets/botones_principales.dart';
+import '../movimientos/widgets/acciones_movimiento.dart';
+import 'widgets/cuentas_transferencia.dart';
 import 'widgets/opciones_movimiento.dart';
 import 'widgets/selector_tipo.dart';
-import 'widgets/selectores.dart';
 import 'widgets/teclado_calculadora.dart';
 import 'widgets/visor_importe.dart';
 
@@ -31,9 +33,14 @@ typedef _Seleccion = ({
   TipoMovimiento tipo,
   Categoria? categoria,
   Cuenta? cuenta,
+
+  /// Solo en transferencias: la cuenta que recibe el dinero.
+  Cuenta? destino,
 });
 
-/// Pantalla para apuntar un gasto o un ingreso.
+/// Pantalla para apuntar un gasto, un ingreso o una transferencia entre
+/// cuentas, y también para editar o duplicar uno existente (es el mismo
+/// formulario, ya relleno).
 ///
 /// Pensada para ir lo más rápido posible:
 /// - Desde un icono de categoría: escribir importe → Guardar (1 toque).
@@ -49,6 +56,8 @@ class NuevoMovimientoScreen extends ConsumerStatefulWidget {
     this.tipoInicial = TipoMovimiento.gasto,
     this.categoriaId,
     this.categoriaNombre,
+    this.editarId,
+    this.duplicarId,
   });
 
   final TipoMovimiento tipoInicial;
@@ -59,6 +68,13 @@ class NuevoMovimientoScreen extends ConsumerStatefulWidget {
   /// Alternativa por nombre, para el enlace tino://nuevo?categoria=Ocio
   /// (fase 6). No distingue mayúsculas ni tildes.
   final String? categoriaNombre;
+
+  /// Movimiento que se edita (ruta /movimiento/:id).
+  final int? editarId;
+
+  /// Movimiento del que se hace una copia con fecha de hoy
+  /// (ruta /nuevo?duplicar=id).
+  final int? duplicarId;
 
   @override
   ConsumerState<NuevoMovimientoScreen> createState() =>
@@ -79,8 +95,46 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
 
   /// Cuenta elegida a mano. Si es null se usa la propuesta automática.
   int? _cuentaId;
+
+  /// Cuenta destino de una transferencia elegida a mano.
+  int? _cuentaDestinoId;
   DateTime _fecha = DateTime.now();
   bool _guardando = false;
+
+  /// El movimiento tal como estaba antes de editarlo (para "Deshacer").
+  Movimiento? _original;
+
+  bool get _editando => widget.editarId != null;
+
+  /// Solo al apuntar uno nuevo se vuelve a la pantalla principal, donde
+  /// el aviso tiene que quedar por encima de los botones − / +.
+  bool get _vuelveAInicio =>
+      widget.editarId == null && widget.duplicarId == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.editarId ?? widget.duplicarId;
+    if (id != null) _cargar(id);
+  }
+
+  /// Rellena el formulario con un movimiento guardado.
+  Future<void> _cargar(int id) async {
+    final m = await ref.read(movimientosRepositoryProvider).obtener(id);
+    if (m == null || !mounted) return;
+    setState(() {
+      if (_editando) _original = m;
+      _calculadora.cargar(m.importe);
+      _tipo = m.tipo;
+      _categoriaId = m.categoriaId;
+      _categoriaNombre = null;
+      _cuentaId = m.cuentaId;
+      _cuentaDestinoId = m.cuentaDestinoId;
+      // Al duplicar, la copia es de hoy; al editar se respeta la fecha.
+      _fecha = _editando ? m.fecha : DateTime.now();
+      _nota.text = m.nota;
+    });
+  }
 
   @override
   void dispose() {
@@ -99,8 +153,12 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     required int? cuentaFiltroId,
     required int? ultimaCuentaId,
   }) {
+    // Las transferencias no tienen categoría. La elegida (si había) se
+    // recuerda por si se vuelve a Gasto.
     Categoria? categoria;
-    if (_categoriaId != null) {
+    if (_tipo == TipoMovimiento.transferencia) {
+      categoria = null;
+    } else if (_categoriaId != null) {
       categoria = categorias.where((c) => c.id == _categoriaId).firstOrNull;
     } else if (_categoriaNombre != null) {
       final buscado = normalizarTexto(_categoriaNombre!);
@@ -126,7 +184,17 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
         buscarCuenta(ultimaCuentaId) ??
         cuentas.firstOrNull;
 
-    return (tipo: tipo, categoria: categoria, cuenta: cuenta);
+    // Destino: el elegido (si no coincide con el origen) o la primera
+    // cuenta distinta del origen.
+    Cuenta? destino;
+    if (tipo == TipoMovimiento.transferencia) {
+      final elegido = buscarCuenta(_cuentaDestinoId);
+      destino = elegido != null && elegido.id != cuenta?.id
+          ? elegido
+          : cuentas.where((c) => c.id != cuenta?.id).firstOrNull;
+    }
+
+    return (tipo: tipo, categoria: categoria, cuenta: cuenta, destino: destino);
   }
 
   /// Versión para usar dentro de callbacks (ref.read en vez de ref.watch).
@@ -154,7 +222,9 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     setState(() {
       _tipo = nuevo;
       // Una categoría de gasto no vale para un ingreso (ni al revés).
-      if (categoria != null && categoria.tipo != _tipoCategoria(nuevo)) {
+      if (nuevo != TipoMovimiento.transferencia &&
+          categoria != null &&
+          categoria.tipo != _tipoCategoria(nuevo)) {
         _categoriaId = null;
         _categoriaNombre = null;
       }
@@ -175,12 +245,40 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     });
   }
 
+  /// Cuenta del gasto/ingreso, o cuenta de origen de una transferencia.
   Future<void> _elegirCuenta() async {
+    final s = _seleccionActual();
     final elegida = await mostrarSelectorCuenta(
       context,
-      seleccionadaId: _seleccionActual().cuenta?.id,
+      seleccionadaId: s.cuenta?.id,
     );
-    if (elegida != null) setState(() => _cuentaId = elegida.id);
+    if (elegida == null) return;
+    setState(() {
+      // Si eliges como origen la que era el destino, se intercambian.
+      if (elegida.id == s.destino?.id) _cuentaDestinoId = s.cuenta?.id;
+      _cuentaId = elegida.id;
+    });
+  }
+
+  Future<void> _elegirDestino() async {
+    final s = _seleccionActual();
+    final elegida = await mostrarSelectorCuenta(
+      context,
+      seleccionadaId: s.destino?.id,
+    );
+    if (elegida == null) return;
+    setState(() {
+      if (elegida.id == s.cuenta?.id) _cuentaId = s.destino?.id;
+      _cuentaDestinoId = elegida.id;
+    });
+  }
+
+  void _intercambiarCuentas() {
+    final s = _seleccionActual();
+    setState(() {
+      _cuentaId = s.destino?.id;
+      _cuentaDestinoId = s.cuenta?.id;
+    });
   }
 
   Future<void> _elegirFecha() async {
@@ -202,6 +300,20 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
       return;
     }
     final s = _seleccionActual();
+    if (s.tipo == TipoMovimiento.transferencia) {
+      if (s.cuenta == null || s.destino == null) {
+        HapticFeedback.heavyImpact();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            persist: false,
+            content: Text('Para transferir necesitas al menos dos cuentas'),
+          ),
+        );
+        return;
+      }
+      await _guardar(s, null, importe);
+      return;
+    }
     final categoria =
         s.categoria ??
         await mostrarSelectorCategoria(context, tipo: _tipoCategoria(s.tipo));
@@ -213,7 +325,8 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     await _guardar(_seleccionActual(), categoria, importe);
   }
 
-  Future<void> _guardar(_Seleccion s, Categoria categoria, int importe) async {
+  /// [categoria] es null en las transferencias.
+  Future<void> _guardar(_Seleccion s, Categoria? categoria, int importe) async {
     final cuenta = s.cuenta;
     if (cuenta == null || _guardando) return;
     _guardando = true;
@@ -221,50 +334,84 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     final movimientos = ref.read(movimientosRepositoryProvider);
     final ajustes = ref.read(ajustesRepositoryProvider);
     final messenger = ScaffoldMessenger.of(context);
-    final margenAviso = BotonesPrincipales.alto(context) + 16;
+    // El aviso se muestra en la pantalla de debajo (el ScaffoldMessenger es
+    // de toda la app). En la principal va por encima de los botones − / +
+    // para no taparlos si quieres apuntar otro.
+    final margenAviso = _vuelveAInicio
+        ? EdgeInsets.fromLTRB(16, 0, 16, BotonesPrincipales.alto(context) + 16)
+        : null;
+    final original = _original;
 
     try {
-      // Se guarda el día elegido con la hora actual, para que los
-      // movimientos de un mismo día queden ordenados.
-      final ahora = DateTime.now();
-      final id = await movimientos.insertar(
-        MovimientosCompanion.insert(
-          tipo: s.tipo,
-          importe: importe,
-          cuentaId: cuenta.id,
-          categoriaId: Value(categoria.id),
-          fecha: DateTime(
-            _fecha.year,
-            _fecha.month,
-            _fecha.day,
-            ahora.hour,
-            ahora.minute,
-            ahora.second,
-          ),
-          nota: Value(_nota.text.trim()),
-        ),
+      // Se guarda el día elegido con la hora actual (o la original al
+      // editar), para que los movimientos de un mismo día queden ordenados.
+      final hora = original?.fecha ?? DateTime.now();
+      final fecha = DateTime(
+        _fecha.year,
+        _fecha.month,
+        _fecha.day,
+        hora.hour,
+        hora.minute,
+        hora.second,
       );
+
+      // En una transferencia hay destino y no categoría; en el resto, al
+      // revés. Al editar, esto también limpia lo que sobre si cambia el tipo.
+      final destinoId = s.tipo == TipoMovimiento.transferencia
+          ? s.destino?.id
+          : null;
+
+      final String aviso;
+      final VoidCallback deshacer;
+      if (original != null) {
+        await movimientos.actualizar(
+          original.copyWith(
+            tipo: s.tipo,
+            importe: importe,
+            cuentaId: cuenta.id,
+            cuentaDestinoId: Value(destinoId),
+            categoriaId: Value(categoria?.id),
+            fecha: fecha,
+            nota: _nota.text.trim(),
+          ),
+        );
+        aviso = 'Cambios guardados';
+        deshacer = () => movimientos.actualizar(original);
+      } else {
+        final id = await movimientos.insertar(
+          MovimientosCompanion.insert(
+            tipo: s.tipo,
+            importe: importe,
+            cuentaId: cuenta.id,
+            cuentaDestinoId: Value(destinoId),
+            categoriaId: Value(categoria?.id),
+            fecha: fecha,
+            nota: Value(_nota.text.trim()),
+          ),
+        );
+        final cantidad = formatearImporte(importe);
+        aviso = switch (s.tipo) {
+          TipoMovimiento.gasto => 'Gasto de $cantidad en ${categoria?.nombre}',
+          TipoMovimiento.ingreso =>
+            'Ingreso de $cantidad en ${categoria?.nombre}',
+          TipoMovimiento.transferencia =>
+            'Transferencia de $cantidad de ${cuenta.nombre} a '
+                '${s.destino?.nombre}',
+        };
+        deshacer = () => movimientos.borrar(id);
+      }
       await ajustes.guardar(ClavesAjustes.ultimaCuenta, '${cuenta.id}');
       HapticFeedback.mediumImpact();
 
-      // El aviso se muestra en la pantalla principal (el ScaffoldMessenger
-      // es de toda la app) y se coloca por encima de los botones − / +
-      // para no taparlos si quieres apuntar otro.
-      final queEs = s.tipo == TipoMovimiento.gasto ? 'Gasto' : 'Ingreso';
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             persist: false,
             duration: const Duration(seconds: 4),
-            margin: EdgeInsets.fromLTRB(16, 0, 16, margenAviso),
-            content: Text(
-              '$queEs de ${formatearImporte(importe)} en ${categoria.nombre}',
-            ),
-            action: SnackBarAction(
-              label: 'Deshacer',
-              onPressed: () => movimientos.borrar(id),
-            ),
+            margin: margenAviso,
+            content: Text(aviso),
+            action: SnackBarAction(label: 'Deshacer', onPressed: deshacer),
           ),
         );
       if (mounted) context.pop();
@@ -274,6 +421,20 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
         SnackBar(persist: false, content: Text('No se pudo guardar: $error')),
       );
     }
+  }
+
+  /// Solo al editar: borra el movimiento y cierra la pantalla.
+  Future<void> _borrar() async {
+    final original = _original;
+    if (original == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final repositorio = ref.read(movimientosRepositoryProvider);
+    context.pop();
+    await borrarConDeshacer(
+      messenger: messenger,
+      repositorio: repositorio,
+      movimiento: original,
+    );
   }
 
   /// Permite usar el teclado del Mac en el simulador (y un teclado
@@ -328,9 +489,12 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
       cuentaFiltroId: ref.watch(cuentaFiltroProvider),
       ultimaCuentaId: ref.watch(ultimaCuentaIdProvider).value,
     );
-    final colorTipo = s.tipo == TipoMovimiento.gasto
-        ? colores.gasto
-        : colores.ingreso;
+    final esTransferencia = s.tipo == TipoMovimiento.transferencia;
+    final colorTipo = switch (s.tipo) {
+      TipoMovimiento.gasto => colores.gasto,
+      TipoMovimiento.ingreso => colores.ingreso,
+      TipoMovimiento.transferencia => colores.transferencia,
+    };
     final cuenta = s.cuenta;
 
     return Focus(
@@ -380,7 +544,15 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 48),
+                        if (_editando)
+                          IconButton(
+                            tooltip: 'Borrar',
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            color: colores.gasto,
+                            onPressed: _borrar,
+                          )
+                        else
+                          const SizedBox(width: 48),
                       ],
                     ),
                   ),
@@ -391,9 +563,22 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _PildoraCategoria(
-                            categoria: s.categoria,
-                            onTap: _elegirCategoria,
+                          // Arriba: la categoría o, en una transferencia,
+                          // las dos cuentas.
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: esTransferencia
+                                ? CuentasTransferencia(
+                                    origen: s.cuenta,
+                                    destino: s.destino,
+                                    onOrigen: _elegirCuenta,
+                                    onDestino: _elegirDestino,
+                                    onIntercambiar: _intercambiarCuentas,
+                                  )
+                                : _PildoraCategoria(
+                                    categoria: s.categoria,
+                                    onTap: _elegirCategoria,
+                                  ),
                           ),
                           Expanded(
                             child: VisorImporte(
@@ -414,7 +599,8 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         children: [
-                          if (cuenta != null)
+                          // En transferencias las cuentas ya van arriba.
+                          if (cuenta != null && !esTransferencia)
                             ChipOpcion(
                               icono: iconoDe(cuenta.icono),
                               colorIcono: Color(cuenta.color),
@@ -466,7 +652,10 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
                     child: _BotonPrincipal(
                       alto: altoBoton,
                       color: colorTipo,
-                      conCategoria: s.categoria != null,
+                      pideCategoria: !esTransferencia && s.categoria == null,
+                      textoGuardar: _editando
+                          ? 'Guardar cambios'
+                          : (esTransferencia ? 'Transferir' : 'Guardar'),
                       onTap: _accionPrincipal,
                     ),
                   ),
@@ -555,18 +744,20 @@ class _PildoraCategoria extends StatelessWidget {
   }
 }
 
-/// "Guardar" si ya hay categoría; si no, "Elegir categoría".
+/// "Guardar" (o "Transferir"); si falta la categoría, "Elegir categoría".
 class _BotonPrincipal extends StatelessWidget {
   const _BotonPrincipal({
     required this.alto,
     required this.color,
-    required this.conCategoria,
+    required this.pideCategoria,
+    required this.textoGuardar,
     required this.onTap,
   });
 
   final double alto;
   final Color color;
-  final bool conCategoria;
+  final bool pideCategoria;
+  final String textoGuardar;
   final VoidCallback onTap;
 
   @override
@@ -586,16 +777,16 @@ class _BotonPrincipal extends StatelessWidget {
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
             child: Row(
-              key: ValueKey(conCategoria),
+              key: ValueKey(pideCategoria ? '' : textoGuardar),
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  conCategoria ? Icons.check_rounded : Icons.grid_view_rounded,
+                  pideCategoria ? Icons.grid_view_rounded : Icons.check_rounded,
                   color: Colors.white,
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  conCategoria ? 'Guardar' : 'Elegir categoría',
+                  pideCategoria ? 'Elegir categoría' : textoGuardar,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 17,

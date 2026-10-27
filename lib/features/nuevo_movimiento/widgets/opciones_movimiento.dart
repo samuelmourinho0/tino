@@ -100,10 +100,8 @@ class CampoNota extends StatelessWidget {
         prefixIconConstraints: const BoxConstraints(minWidth: 38),
         filled: true,
         fillColor: colores.tarjeta,
-        contentPadding: const EdgeInsets.symmetric(
-          vertical: 13,
-          horizontal: 12,
-        ),
+        // Poco margen a la izquierda: el icono ya separa el texto del borde.
+        contentPadding: const EdgeInsets.fromLTRB(0, 13, 12, 13),
         border: borde,
         enabledBorder: borde,
         focusedBorder: borde.copyWith(

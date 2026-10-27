@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'widgets/barra_saldo.dart';
 import 'widgets/botones_principales.dart';
 import 'widgets/cabecera_inicio.dart';
+import 'widgets/deslizador_periodo.dart';
 import 'widgets/zona_anillo.dart';
 
 /// Pantalla principal.
@@ -23,7 +24,8 @@ class InicioScreen extends StatelessWidget {
         child: Column(
           children: [
             CabeceraInicio(),
-            Expanded(child: ZonaAnillo()),
+            // Deslizar a izquierda/derecha sobre el anillo cambia de periodo.
+            Expanded(child: DeslizadorPeriodo(child: ZonaAnillo())),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: BarraSaldo(),

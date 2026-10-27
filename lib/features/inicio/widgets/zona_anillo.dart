@@ -10,7 +10,7 @@ import '../../../providers/datos_providers.dart';
 import '../../../providers/periodo_providers.dart';
 import '../../../widgets/icono_circular.dart';
 import '../../../widgets/pulsable.dart';
-import '../../nuevo_movimiento/widgets/selectores.dart';
+import '../../../widgets/selectores.dart';
 import '../disposicion_anillo.dart';
 import 'anillo_gastos.dart';
 

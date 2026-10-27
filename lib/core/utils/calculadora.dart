@@ -26,14 +26,8 @@ class Calculadora {
   Calculadora();
 
   /// Empieza con un importe ya escrito (para editar un movimiento).
-  factory Calculadora.desdeCentimos(int centimos) {
-    final euros = centimos ~/ 100;
-    final resto = centimos % 100;
-    return Calculadora()
-      .._numeros[0] = resto == 0
-          ? '$euros'
-          : '$euros,${resto.toString().padLeft(2, '0')}';
-  }
+  factory Calculadora.desdeCentimos(int centimos) =>
+      Calculadora()..cargar(centimos);
 
   /// Hasta 9.999.999,99: de sobra para un gasto personal.
   static const maxCifrasEnteras = 7;
@@ -108,6 +102,16 @@ class Calculadora {
       ..clear()
       ..add('');
     _operadores.clear();
+  }
+
+  /// Sustituye lo escrito por un importe: 1250 → "12,50", 700 → "7".
+  void cargar(int centimos) {
+    limpiar();
+    final euros = centimos ~/ 100;
+    final resto = centimos % 100;
+    _actual = resto == 0
+        ? '$euros'
+        : '$euros,${resto.toString().padLeft(2, '0')}';
   }
 
   /// Resultado en céntimos, o null si la expresión no se puede calcular

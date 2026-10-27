@@ -18,6 +18,25 @@ abstract final class Paleta {
   static const marron = 0xFFB07A4F;
   static const pizarra = 0xFF64748B;
 
+  /// Nombres para VoiceOver.
+  static const nombres = {
+    naranja: 'Naranja',
+    ambar: 'Ámbar',
+    lima: 'Lima',
+    verde: 'Verde',
+    turquesa: 'Turquesa',
+    cian: 'Cian',
+    celeste: 'Celeste',
+    azul: 'Azul',
+    indigo: 'Índigo',
+    violeta: 'Violeta',
+    fucsia: 'Fucsia',
+    rosa: 'Rosa',
+    rojo: 'Rojo',
+    marron: 'Marrón',
+    pizarra: 'Gris',
+  };
+
   static const todos = [
     naranja,
     ambar,

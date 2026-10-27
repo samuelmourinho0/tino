@@ -63,6 +63,19 @@ class MovimientosRepository {
   Future<int> insertar(MovimientosCompanion movimiento) =>
       _db.into(_db.movimientos).insert(movimiento);
 
+  Future<Movimiento?> obtener(int id) => (_db.select(
+    _db.movimientos,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  /// Sustituye el movimiento con el mismo id por [movimiento].
+  Future<void> actualizar(Movimiento movimiento) =>
+      _db.update(_db.movimientos).replace(movimiento);
+
   Future<void> borrar(int id) =>
       (_db.delete(_db.movimientos)..where((t) => t.id.equals(id))).go();
+
+  /// Vuelve a insertar un movimiento borrado, con su mismo id (para el
+  /// botón "Deshacer").
+  Future<void> restaurar(Movimiento movimiento) =>
+      _db.into(_db.movimientos).insert(movimiento);
 }

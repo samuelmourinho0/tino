@@ -7,16 +7,23 @@ import '../../core/theme/colores_tino.dart';
 import '../../core/utils/dinero.dart';
 import '../../core/utils/fechas.dart';
 import '../../data/database/app_database.dart';
+import '../../data/models/busqueda.dart';
+import '../../data/models/movimiento_detalle.dart';
 import '../../data/models/resumen_periodo.dart';
+import '../../providers/datos_providers.dart';
 import '../../providers/periodo_providers.dart';
 import '../../widgets/icono_circular.dart';
 import '../../widgets/importe_animado.dart';
+import 'widgets/acciones_movimiento.dart';
 import 'widgets/fila_movimiento.dart';
 
 enum _Agrupacion { categoria, fecha }
 
 /// Movimientos del periodo, agrupados por categoría (desplegables) o por
-/// fecha.
+/// fecha, con buscador.
+///
+/// - Tocar un movimiento: editar, duplicar o borrar.
+/// - Deslizarlo hacia la izquierda: borrar (con "Deshacer").
 class MovimientosScreen extends ConsumerStatefulWidget {
   const MovimientosScreen({super.key});
 
@@ -30,6 +37,21 @@ class _MovimientosScreenState extends ConsumerState<MovimientosScreen> {
   /// Grupos de categoría desplegados.
   final Set<String> _abiertos = {};
 
+  bool _buscando = false;
+  String _consulta = '';
+  final _busqueda = TextEditingController();
+
+  /// Movimientos borrados deslizando. Se ocultan al instante, sin esperar a
+  /// que la base de datos avise del cambio: Dismissible exige que la fila
+  /// desaparezca en ese mismo momento.
+  final Set<int> _ocultos = {};
+
+  @override
+  void dispose() {
+    _busqueda.dispose();
+    super.dispose();
+  }
+
   void _alternar(String clave) {
     HapticFeedback.selectionClick();
     setState(
@@ -39,80 +61,166 @@ class _MovimientosScreenState extends ConsumerState<MovimientosScreen> {
     );
   }
 
+  void _cerrarBusqueda() {
+    _busqueda.clear();
+    setState(() {
+      _buscando = false;
+      _consulta = '';
+    });
+  }
+
+  void _abrir(MovimientoDetalle detalle) {
+    HapticFeedback.selectionClick();
+    mostrarAccionesMovimiento(context, ref, detalle);
+  }
+
+  void _borrar(Movimiento movimiento) {
+    setState(() => _ocultos.add(movimiento.id));
+    borrarConDeshacer(
+      messenger: ScaffoldMessenger.of(context),
+      repositorio: ref.read(movimientosRepositoryProvider),
+      movimiento: movimiento,
+      alDeshacer: () {
+        if (mounted) setState(() => _ocultos.remove(movimiento.id));
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colores = context.colores;
     final periodo = ref.watch(periodoProvider);
-    final resumen = ref.watch(resumenPeriodoProvider);
+    final todos = ref.watch(resumenPeriodoProvider)?.movimientos;
+
+    // Lo que se ve: sin los borrados y filtrado por la búsqueda. Los
+    // totales de arriba se recalculan con ello, así que al buscar
+    // "mercadona" ves cuánto has gastado allí este periodo.
+    final resumen = todos == null
+        ? null
+        : ResumenPeriodo.calcular(
+            filtrarMovimientos([
+              for (final m in todos)
+                if (!_ocultos.contains(m.movimiento.id)) m,
+            ], _consulta),
+          );
+
+    final Widget contenido;
+    if (resumen == null) {
+      contenido = const Center(child: CircularProgressIndicator.adaptive());
+    } else if (resumen.estaVacio) {
+      contenido = _consulta.trim().isEmpty
+          ? const _Vacio(
+              icono: Icons.receipt_long_rounded,
+              titulo: 'Sin movimientos en este periodo',
+              texto: 'Apunta uno con los botones − y + o tocando una categoría del anillo.',
+            )
+          : _Vacio(
+              icono: Icons.search_off_rounded,
+              titulo: 'Nada coincide con «${_consulta.trim()}»',
+              texto: 'Busca por nota, categoría, cuenta o importe (12,50).',
+            );
+    } else if (_agrupacion == _Agrupacion.categoria) {
+      contenido = _ListaPorCategoria(
+        key: const ValueKey('categoria'),
+        resumen: resumen,
+        // Al buscar se despliega todo para ver los resultados.
+        estaAbierto: (clave) =>
+            _consulta.trim().isNotEmpty || _abiertos.contains(clave),
+        onAlternar: _alternar,
+        onTocar: _abrir,
+        onBorrar: _borrar,
+      );
+    } else {
+      contenido = _ListaPorFecha(
+        key: const ValueKey('fecha'),
+        resumen: resumen,
+        onTocar: _abrir,
+        onBorrar: _borrar,
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Movimientos'),
-            Text(
-              periodo.titulo(),
-              style: TextStyle(fontSize: 12, color: colores.textoSuave),
-            ),
-          ],
-        ),
-      ),
-      body: resumen == null
-          ? const Center(child: CircularProgressIndicator.adaptive())
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _TarjetaTotales(resumen: resumen),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: CupertinoSlidingSegmentedControl<_Agrupacion>(
-                      groupValue: _agrupacion,
-                      onValueChanged: (valor) {
-                        if (valor != null) setState(() => _agrupacion = valor);
-                      },
-                      children: const {
-                        _Agrupacion.categoria: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text('Por categoría'),
-                        ),
-                        _Agrupacion.fecha: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text('Por fecha'),
-                        ),
-                      },
+        titleSpacing: _buscando ? 0 : null,
+        title: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: _buscando
+              ? CupertinoSearchTextField(
+                  key: const ValueKey('buscador'),
+                  controller: _busqueda,
+                  autofocus: true,
+                  placeholder: 'Nota, categoría, importe…',
+                  onChanged: (texto) => setState(() => _consulta = texto),
+                )
+              : Column(
+                  key: const ValueKey('titulo'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Movimientos'),
+                    Text(
+                      periodo.titulo(),
+                      style: TextStyle(fontSize: 12, color: colores.textoSuave),
                     ),
-                  ),
+                  ],
                 ),
-                Expanded(
-                  child: resumen.estaVacio
-                      ? const _SinMovimientos()
-                      : AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          child: _agrupacion == _Agrupacion.categoria
-                              ? _ListaPorCategoria(
-                                  key: const ValueKey('categoria'),
-                                  resumen: resumen,
-                                  abiertos: _abiertos,
-                                  onAlternar: _alternar,
-                                )
-                              : _ListaPorFecha(
-                                  key: const ValueKey('fecha'),
-                                  resumen: resumen,
-                                ),
-                        ),
-                ),
-              ],
+        ),
+        actions: [
+          if (_buscando)
+            TextButton(
+              onPressed: _cerrarBusqueda,
+              child: const Text('Cancelar'),
+            )
+          else
+            IconButton(
+              tooltip: 'Buscar',
+              icon: const Icon(Icons.search_rounded),
+              onPressed: () => setState(() => _buscando = true),
             ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (resumen != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _TarjetaTotales(resumen: resumen),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<_Agrupacion>(
+                groupValue: _agrupacion,
+                onValueChanged: (valor) {
+                  if (valor != null) setState(() => _agrupacion = valor);
+                },
+                children: const {
+                  _Agrupacion.categoria: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('Por categoría'),
+                  ),
+                  _Agrupacion.fecha: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('Por fecha'),
+                  ),
+                },
+              ),
+            ),
+          ),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: contenido,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Ingresos, gastos y saldo del periodo.
+/// Ingresos, gastos y saldo del periodo (o de los resultados de búsqueda).
 class _TarjetaTotales extends StatelessWidget {
   const _TarjetaTotales({required this.resumen});
 
@@ -175,17 +283,59 @@ class _TarjetaTotales extends StatelessWidget {
   }
 }
 
+/// Fila que se puede tocar (acciones) y deslizar a la izquierda (borrar).
+class _FilaInteractiva extends ConsumerWidget {
+  const _FilaInteractiva({
+    required this.detalle,
+    required this.onTocar,
+    required this.onBorrar,
+    this.mostrarCategoria = true,
+  });
+
+  final MovimientoDetalle detalle;
+  final ValueChanged<MovimientoDetalle> onTocar;
+  final ValueChanged<Movimiento> onBorrar;
+  final bool mostrarCategoria;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Dismissible(
+      key: ValueKey(detalle.movimiento.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: context.colores.gasto,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 22),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+      ),
+      onDismissed: (_) => onBorrar(detalle.movimiento),
+      child: InkWell(
+        onTap: () => onTocar(detalle),
+        child: FilaMovimiento(
+          detalle: detalle,
+          mostrarCategoria: mostrarCategoria,
+          cuentaReferenciaId: ref.watch(cuentaFiltroProvider),
+        ),
+      ),
+    );
+  }
+}
+
 class _ListaPorCategoria extends StatelessWidget {
   const _ListaPorCategoria({
     super.key,
     required this.resumen,
-    required this.abiertos,
+    required this.estaAbierto,
     required this.onAlternar,
+    required this.onTocar,
+    required this.onBorrar,
   });
 
   final ResumenPeriodo resumen;
-  final Set<String> abiertos;
+  final bool Function(String clave) estaAbierto;
   final ValueChanged<String> onAlternar;
+  final ValueChanged<MovimientoDetalle> onTocar;
+  final ValueChanged<Movimiento> onBorrar;
 
   @override
   Widget build(BuildContext context) {
@@ -197,6 +347,8 @@ class _ListaPorCategoria extends StatelessWidget {
         16,
         16 + MediaQuery.paddingOf(context).bottom,
       ),
+      // Al hacer scroll se cierra el teclado del buscador.
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: grupos.length,
       itemBuilder: (context, i) {
         final grupo = grupos[i];
@@ -206,8 +358,10 @@ class _ListaPorCategoria extends StatelessWidget {
           child: _TarjetaGrupo(
             grupo: grupo,
             gastosTotales: resumen.gastos,
-            abierto: abiertos.contains(clave),
+            abierto: estaAbierto(clave),
             onTap: () => onAlternar(clave),
+            onTocar: onTocar,
+            onBorrar: onBorrar,
           ),
         );
       },
@@ -222,12 +376,16 @@ class _TarjetaGrupo extends StatelessWidget {
     required this.gastosTotales,
     required this.abierto,
     required this.onTap,
+    required this.onTocar,
+    required this.onBorrar,
   });
 
   final GrupoCategoria grupo;
   final int gastosTotales;
   final bool abierto;
   final VoidCallback onTap;
+  final ValueChanged<MovimientoDetalle> onTocar;
+  final ValueChanged<Movimiento> onBorrar;
 
   @override
   Widget build(BuildContext context) {
@@ -363,7 +521,12 @@ class _TarjetaGrupo extends StatelessWidget {
                     children: [
                       for (final m in grupo.movimientos) ...[
                         const Divider(indent: 14, endIndent: 14),
-                        FilaMovimiento(detalle: m, mostrarCategoria: false),
+                        _FilaInteractiva(
+                          detalle: m,
+                          mostrarCategoria: false,
+                          onTocar: onTocar,
+                          onBorrar: onBorrar,
+                        ),
                       ],
                     ],
                   )
@@ -376,9 +539,16 @@ class _TarjetaGrupo extends StatelessWidget {
 }
 
 class _ListaPorFecha extends StatelessWidget {
-  const _ListaPorFecha({super.key, required this.resumen});
+  const _ListaPorFecha({
+    super.key,
+    required this.resumen,
+    required this.onTocar,
+    required this.onBorrar,
+  });
 
   final ResumenPeriodo resumen;
+  final ValueChanged<MovimientoDetalle> onTocar;
+  final ValueChanged<Movimiento> onBorrar;
 
   @override
   Widget build(BuildContext context) {
@@ -392,6 +562,7 @@ class _ListaPorFecha extends StatelessWidget {
         16,
         16 + MediaQuery.paddingOf(context).bottom,
       ),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: dias.length,
       itemBuilder: (context, i) {
         final dia = dias[i];
@@ -425,17 +596,19 @@ class _ListaPorFecha extends StatelessWidget {
                 ],
               ),
             ),
-            Container(
+            Material(
+              color: colores.tarjeta,
               clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: colores.tarjeta,
-                borderRadius: BorderRadius.circular(18),
-              ),
+              borderRadius: BorderRadius.circular(18),
               child: Column(
                 children: [
                   for (final (j, m) in dia.movimientos.indexed) ...[
                     if (j > 0) const Divider(indent: 64, endIndent: 14),
-                    FilaMovimiento(detalle: m),
+                    _FilaInteractiva(
+                      detalle: m,
+                      onTocar: onTocar,
+                      onBorrar: onBorrar,
+                    ),
                   ],
                 ],
               ),
@@ -447,8 +620,16 @@ class _ListaPorFecha extends StatelessWidget {
   }
 }
 
-class _SinMovimientos extends StatelessWidget {
-  const _SinMovimientos();
+class _Vacio extends StatelessWidget {
+  const _Vacio({
+    required this.icono,
+    required this.titulo,
+    required this.texto,
+  });
+
+  final IconData icono;
+  final String titulo;
+  final String texto;
 
   @override
   Widget build(BuildContext context) {
@@ -460,20 +641,20 @@ class _SinMovimientos extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.receipt_long_rounded,
+              icono,
               size: 56,
               color: colores.textoSuave.withValues(alpha: 0.5),
             ),
             const SizedBox(height: 16),
             Text(
-              'Sin movimientos en este periodo',
+              titulo,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
             Text(
-              'Apunta uno con los botones − y + o tocando una categoría del anillo.',
+              texto,
               textAlign: TextAlign.center,
               style: TextStyle(color: colores.textoSuave),
             ),

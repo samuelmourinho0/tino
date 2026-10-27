@@ -10,15 +10,49 @@ void main() {
 
   group('formatearImporte', () {
     test('formato español con miles desde 1.000', () {
-      expect(formatearImporte(123456), '1.234,56 €');
-      expect(formatearImporte(5), '0,05 €');
-      expect(formatearImporte(100000000), '1.000.000,00 €');
+      expect(formatearImporte(123456), '1.234,56\u00A0€');
+      expect(formatearImporte(5), '0,05\u00A0€');
+      expect(formatearImporte(100000000), '1.000.000,00\u00A0€');
     });
 
     test('signos', () {
-      expect(formatearImporte(-1250), '${signoMenos}12,50 €');
-      expect(formatearImporte(1250, conSigno: true), '+12,50 €');
-      expect(formatearImporte(0, conSigno: true), '0,00 €');
+      expect(formatearImporte(-1250), '${signoMenos}12,50\u00A0€');
+      expect(formatearImporte(1250, conSigno: true), '+12,50\u00A0€');
+      expect(formatearImporte(0, conSigno: true), '0,00\u00A0€');
+    });
+  });
+
+  group('parsearImporte', () {
+    test('formato español', () {
+      expect(parsearImporte('1.234,56'), 123456);
+      expect(parsearImporte('1234,5'), 123450);
+      expect(parsearImporte('12'), 1200);
+      expect(parsearImporte(' 7,05 € '), 705);
+    });
+
+    test('punto como decimal o como miles', () {
+      expect(parsearImporte('12.5'), 1250);
+      expect(parsearImporte('12.50'), 1250);
+      expect(parsearImporte('1.234'), 123400);
+      expect(parsearImporte('1.234.567'), 123456700);
+    });
+
+    test('negativos', () {
+      expect(parsearImporte('-50'), -5000);
+      expect(parsearImporte('${signoMenos}1.000,00'), -100000);
+    });
+
+    test('textos no válidos', () {
+      expect(parsearImporte(''), isNull);
+      expect(parsearImporte('abc'), isNull);
+      expect(parsearImporte('1,234'), isNull); // tres decimales
+      expect(parsearImporte('1,2,3'), isNull);
+    });
+
+    test('ida y vuelta con importeParaEditar', () {
+      for (final c in [0, 5, 123456, -98765]) {
+        expect(parsearImporte(importeParaEditar(c)), c);
+      }
     });
   });
 
@@ -59,6 +93,38 @@ void main() {
       final siguiente = rango.siguiente();
       expect(siguiente.inicio, DateTime(2026, 10, 11));
       expect(siguiente.fin, DateTime(2026, 10, 21));
+    });
+
+    test('cambiarTipo usa hoy si se está viendo el presente', () {
+      final mes = Periodo.de(TipoPeriodo.mes, martes);
+      final semana = mes.cambiarTipo(TipoPeriodo.semana, ahora: martes);
+      expect(semana.inicio, DateTime(2026, 10, 26));
+    });
+
+    test('cambiarTipo usa el inicio si se está viendo otro periodo', () {
+      final marzo = Periodo.de(TipoPeriodo.mes, DateTime(2026, 3, 10));
+      final semana = marzo.cambiarTipo(TipoPeriodo.semana, ahora: martes);
+      // 1 de marzo de 2026 es domingo: su semana empieza el lunes 23 feb.
+      expect(semana.inicio, DateTime(2026, 2, 23));
+    });
+
+    test('de semana a mes va al mes con más días de esa semana', () {
+      // Semana del 31 ago al 6 sep de 2026 → septiembre.
+      final semana = Periodo.de(TipoPeriodo.semana, DateTime(2026, 9, 1));
+      expect(semana.inicio, DateTime(2026, 8, 31));
+      final mes = semana.cambiarTipo(TipoPeriodo.mes, ahora: martes);
+      expect(mes.inicio, DateTime(2026, 9));
+    });
+
+    test('conFecha mantiene el tipo y la duración de un rango', () {
+      final rango = Periodo.rango(DateTime(2026, 1, 1), DateTime(2026, 1, 7));
+      final hoy = rango.conFecha(martes);
+      expect(hoy.inicio, DateTime(2026, 10, 21));
+      expect(hoy.fin, DateTime(2026, 10, 28));
+      expect(
+        Periodo.de(TipoPeriodo.anio, DateTime(2020)).conFecha(martes).inicio,
+        DateTime(2026),
+      );
     });
 
     test('títulos', () {

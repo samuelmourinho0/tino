@@ -24,9 +24,9 @@ String formatearImporte(
   final signo = centimos < 0
       ? signoMenos
       : (conSigno && centimos > 0 ? '+' : '');
-  //   es un espacio que no se parte: el € nunca se queda solo en
+  // \u00A0 es un espacio que no se parte: el € nunca se queda solo en
   // otra línea.
-  return '$signo$euros,$decimales $simbolo';
+  return '$signo$euros,$decimales\u00A0$simbolo';
 }
 
 /// Inserta puntos cada tres cifras: `"1234567"` → `"1.234.567"`.
@@ -38,3 +38,39 @@ String agruparMiles(String digitos) {
   }
   return buffer.toString();
 }
+
+/// Convierte lo que escribe el usuario en céntimos: "1.234,56" → 123456.
+///
+/// Acepta signo (− o -), "€" y espacios. Devuelve null si no es un importe.
+/// La coma es el decimal. Si no hay coma, un punto seguido de 1 o 2 cifras
+/// al final se toma como decimal ("12.5" → 12,50) y si no, como separador
+/// de miles ("1.234" → 1.234,00).
+int? parsearImporte(String texto) {
+  var t = texto
+      .replaceAll(RegExp('[\\s€\\u00A0]'), '')
+      .replaceAll(signoMenos, '-');
+  final negativo = t.startsWith('-');
+  if (negativo || t.startsWith('+')) t = t.substring(1);
+
+  if (t.contains(',')) {
+    t = t.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'\.\d{1,2}$').hasMatch(t)) {
+    // Quita los puntos de miles y deja solo el último (el decimal).
+    t = t.replaceAll(RegExp(r'\.(?=.*\.)'), '');
+  } else {
+    t = t.replaceAll('.', '');
+  }
+  if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(t)) return null;
+
+  final partes = t.split('.');
+  final euros = int.parse(partes[0]);
+  final centimos = partes.length > 1
+      ? int.parse(partes[1].padRight(2, '0'))
+      : 0;
+  final total = euros * 100 + centimos;
+  return negativo ? -total : total;
+}
+
+/// Importe sin el símbolo, para rellenar un campo de texto: "1.234,56".
+String importeParaEditar(int centimos) =>
+    formatearImporte(centimos).replaceAll('\u00A0€', '');

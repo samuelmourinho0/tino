@@ -63,6 +63,38 @@ class Periodo {
       (inicio == null || !fecha.isBefore(inicio!)) &&
       (fin == null || fecha.isBefore(fin!));
 
+  /// El mismo tipo de periodo, pero el que contiene a [fecha]. Un rango
+  /// personalizado conserva su duración y termina en [fecha].
+  Periodo conFecha(DateTime fecha) {
+    if (tipo != TipoPeriodo.personalizado) return Periodo.de(tipo, fecha);
+    final dias = diasEntre(inicio!, fin!);
+    return Periodo.rango(
+      DateTime(fecha.year, fecha.month, fecha.day - dias + 1),
+      fecha,
+    );
+  }
+
+  /// Otro tipo de periodo "en el mismo sitio".
+  ///
+  /// - Si se está viendo el presente: el que contiene a hoy.
+  /// - A uno más pequeño (de mes a semana): el que contiene el primer día.
+  /// - A uno más grande (de semana a mes): el que contiene la mitad del
+  ///   periodo actual. Así una semana a caballo entre agosto y septiembre
+  ///   va al mes en el que tiene más días.
+  Periodo cambiarTipo(TipoPeriodo nuevo, {DateTime? ahora}) {
+    final hoy = ahora ?? DateTime.now();
+    final i = inicio;
+    final DateTime referencia;
+    if (i == null || contiene(hoy)) {
+      referencia = hoy;
+    } else if (tipo != TipoPeriodo.personalizado && nuevo.index < tipo.index) {
+      referencia = i;
+    } else {
+      referencia = DateTime(i.year, i.month, i.day + diasEntre(i, fin!) ~/ 2);
+    }
+    return Periodo.de(nuevo, referencia);
+  }
+
   Periodo anterior() => _desplazar(-1);
   Periodo siguiente() => _desplazar(1);
 
