@@ -163,7 +163,8 @@ class _TarjetaTotal extends StatelessWidget {
 }
 
 /// Categoría con su parte del total (barra y %), el importe y la
-/// diferencia con el periodo anterior.
+/// diferencia con el periodo anterior. La de las transferencias (con una
+/// cuenta filtrada) va en gris, como su tramo del anillo.
 ///
 /// No hace nada al tocarla: la lista de movimientos aún no se puede
 /// filtrar por categoría (apuntado para más adelante).
@@ -176,13 +177,15 @@ class _FilaCategoria extends StatelessWidget {
   Widget build(BuildContext context) {
     final colores = context.colores;
     final c = fila.categoria;
-    final color = Color(c.color);
+    final nombre = c?.nombre ?? 'Transferencias';
+    final archivada = c?.archivada ?? false;
+    final color = c == null ? colores.neutro : Color(c.color);
     final porcentaje = fila.porcentaje;
 
     return Semantics(
       container: true,
       label: [
-        '${c.nombre}${c.archivada ? ' (archivada)' : ''}: '
+        '$nombre${archivada ? ' (archivada)' : ''}: '
             '${formatearImporte(fila.centimos)}, '
             '${porcentaje.round()} por ciento del gasto',
         if (fila.diferencia case final d? when d.centimos != 0)
@@ -194,7 +197,11 @@ class _FilaCategoria extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconoCircular(icono: c.icono, color: color, tamano: 36),
+            IconoCircular(
+              icono: c?.icono ?? 'transferencia',
+              color: color,
+              tamano: 36,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -205,9 +212,9 @@ class _FilaCategoria extends StatelessWidget {
                       Expanded(
                         child: Text.rich(
                           TextSpan(
-                            text: c.nombre,
+                            text: nombre,
                             children: [
-                              if (c.archivada)
+                              if (archivada)
                                 TextSpan(
                                   text: ' · archivada',
                                   style: TextStyle(

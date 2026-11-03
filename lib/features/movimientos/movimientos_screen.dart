@@ -91,6 +91,7 @@ class _MovimientosScreenState extends ConsumerState<MovimientosScreen> {
     final colores = context.colores;
     final periodo = ref.watch(periodoProvider);
     final todos = ref.watch(resumenPeriodoProvider)?.movimientos;
+    final cuentaId = ref.watch(cuentaFiltroProvider);
 
     // Lo que se ve: sin los borrados y filtrado por la búsqueda. Los
     // totales de arriba se recalculan con ello, así que al buscar
@@ -102,6 +103,7 @@ class _MovimientosScreenState extends ConsumerState<MovimientosScreen> {
               for (final m in todos)
                 if (!_ocultos.contains(m.movimiento.id)) m,
             ], _consulta),
+            cuentaId: cuentaId,
           );
 
     final Widget contenido;
@@ -339,7 +341,10 @@ class _ListaPorCategoria extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final grupos = agruparPorCategoria(resumen.movimientos);
+    final grupos = agruparPorCategoria(
+      resumen.movimientos,
+      cuentaId: resumen.cuentaId,
+    );
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -358,6 +363,7 @@ class _ListaPorCategoria extends StatelessWidget {
           child: _TarjetaGrupo(
             grupo: grupo,
             gastosTotales: resumen.gastos,
+            conCuenta: resumen.cuentaId != null,
             abierto: estaAbierto(clave),
             onTap: () => onAlternar(clave),
             onTocar: onTocar,
@@ -374,6 +380,7 @@ class _TarjetaGrupo extends StatelessWidget {
   const _TarjetaGrupo({
     required this.grupo,
     required this.gastosTotales,
+    required this.conCuenta,
     required this.abierto,
     required this.onTap,
     required this.onTocar,
@@ -381,7 +388,13 @@ class _TarjetaGrupo extends StatelessWidget {
   });
 
   final GrupoCategoria grupo;
+
+  /// Lo que salió en el periodo (con filtro de cuenta, también por
+  /// transferencias): la barra de cada categoría es su parte de esto.
   final int gastosTotales;
+
+  /// Se filtra por una cuenta: las transferencias llevan signo.
+  final bool conCuenta;
   final bool abierto;
   final VoidCallback onTap;
   final ValueChanged<MovimientoDetalle> onTocar;
@@ -400,11 +413,18 @@ class _TarjetaGrupo extends StatelessWidget {
         : null;
     final n = grupo.movimientos.length;
 
-    final (colorImporte, importe) = switch (grupo.tipo) {
-      TipoMovimiento.gasto => (colores.gasto, -grupo.total),
-      TipoMovimiento.ingreso => (colores.ingreso, grupo.total),
-      TipoMovimiento.transferencia => (colores.transferencia, grupo.total),
-    };
+    // Gastos e ingresos con su signo. Las transferencias, sin filtro, sin
+    // signo (no cambian tu dinero); con una cuenta, lo que le entra menos
+    // lo que sale de ella.
+    final conSigno = grupo.tipo != TipoMovimiento.transferencia || conCuenta;
+    final importe = conSigno ? grupo.neto : grupo.total;
+    final colorImporte = !conSigno
+        ? colores.transferencia
+        : importe < 0
+        ? colores.gasto
+        : importe > 0
+        ? colores.ingreso
+        : colores.textoSuave;
 
     // Material (y no Container) para que el InkWell pinte el resaltado
     // al pulsar encima del color de la tarjeta.
@@ -455,11 +475,7 @@ class _TarjetaGrupo extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            formatearImporte(
-                              importe,
-                              conSigno:
-                                  grupo.tipo != TipoMovimiento.transferencia,
-                            ),
+                            formatearImporte(importe, conSigno: conSigno),
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
@@ -553,7 +569,7 @@ class _ListaPorFecha extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colores = context.colores;
-    final dias = agruparPorDia(resumen.movimientos);
+    final dias = agruparPorDia(resumen.movimientos, cuentaId: resumen.cuentaId);
 
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(

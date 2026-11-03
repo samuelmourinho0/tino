@@ -5,7 +5,8 @@ import '../../../core/theme/colores_tino.dart';
 import '../../../core/utils/dinero.dart';
 import '../../../widgets/importe_animado.dart';
 
-/// Un trozo del anillo: lo gastado en una categoría.
+/// Un trozo del anillo: lo gastado en una categoría (o, con una cuenta
+/// filtrada, lo que ha salido de ella por transferencias).
 class SeccionAnillo {
   const SeccionAnillo({required this.color, required this.centimos});
 
@@ -23,6 +24,7 @@ class AnilloGastos extends StatelessWidget {
     required this.secciones,
     required this.ingresos,
     required this.gastos,
+    this.transferencias = 0,
     required this.onTap,
   });
 
@@ -35,6 +37,9 @@ class AnilloGastos extends StatelessWidget {
   final List<SeccionAnillo> secciones;
   final int ingresos;
   final int gastos;
+
+  /// La parte de [gastos] que son transferencias (con filtro de cuenta).
+  final int transferencias;
   final VoidCallback onTap;
 
   @override
@@ -47,7 +52,10 @@ class AnilloGastos extends StatelessWidget {
     return Semantics(
       button: true,
       label:
-          'Ingresos ${formatearImporte(ingresos)}, gastos ${formatearImporte(gastos)}. Ver movimientos',
+          'Ingresos ${formatearImporte(ingresos)}, '
+          'gastos ${formatearImporte(gastos)}'
+          '${transferencias > 0 ? ', de ellos ${formatearImporte(transferencias)} en transferencias' : ''}'
+          '. Ver movimientos',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

@@ -23,8 +23,9 @@ class FilaMovimiento extends StatelessWidget {
   final bool mostrarCategoria;
 
   /// Cuenta desde la que se mira (la del filtro de la pantalla principal).
-  /// Una transferencia que sale de ella se ve en negativo y una que llega,
-  /// en positivo. Sin filtro se muestra sin signo.
+  /// Una transferencia que sale de ella se ve en negativo y en el color de
+  /// los gastos, y una que llega, en positivo y en el de los ingresos, con
+  /// el nombre de la otra cuenta. Sin filtro se muestra sin signo.
   final int? cuentaReferenciaId;
 
   @override
@@ -33,23 +34,27 @@ class FilaMovimiento extends StatelessWidget {
     final m = detalle.movimiento;
     final categoria = detalle.categoria;
     final esTransferencia = detalle.tipo == TipoMovimiento.transferencia;
+    // Con signo: gastos e ingresos siempre; transferencias, con filtro.
+    final efecto = detalle.efectoEnSaldo(cuentaId: cuentaReferenciaId);
+    final conSigno = !esTransferencia || efecto != 0;
 
     final titulo = mostrarCategoria
         ? (categoria?.nombre ?? 'Transferencia')
         : etiquetaDiaLarga(m.fecha);
-    final cuentas = esTransferencia
-        ? '${detalle.cuenta.nombre} → ${detalle.cuentaDestino?.nombre ?? '?'}'
-        : detalle.cuenta.nombre;
+    final destino = detalle.cuentaDestino?.nombre ?? '?';
+    final cuentas = !esTransferencia
+        ? detalle.cuenta.nombre
+        : efecto > 0
+        ? 'Desde ${detalle.cuenta.nombre}'
+        : efecto < 0
+        ? 'A $destino'
+        : '${detalle.cuenta.nombre} → $destino';
     final subtitulo = [if (m.nota.isNotEmpty) m.nota, cuentas].join(' · ');
 
-    final (color, importe) = switch (detalle.tipo) {
-      TipoMovimiento.gasto => (colores.gasto, -m.importe),
-      TipoMovimiento.ingreso => (colores.ingreso, m.importe),
-      TipoMovimiento.transferencia => (
-        colores.transferencia,
-        m.cuentaId == cuentaReferenciaId ? -m.importe : m.importe,
-      ),
-    };
+    final color = !conSigno
+        ? colores.transferencia
+        : (efecto < 0 ? colores.gasto : colores.ingreso);
+    final importe = conSigno ? efecto : m.importe;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 58),
@@ -111,10 +116,7 @@ class FilaMovimiento extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Text(
-              formatearImporte(
-                importe,
-                conSigno: !esTransferencia || cuentaReferenciaId != null,
-              ),
+              formatearImporte(importe, conSigno: conSigno),
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,

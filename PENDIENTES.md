@@ -60,9 +60,3 @@ confunde), **baja** (caso raro o detalle).
 - **Archivo:** `lib/features/presupuestos/editar_presupuesto_screen.dart`
   (`_borrar`).
 - **Gravedad:** baja.
-
-## Saldo con filtro de cuenta no cuenta las transferencias
-- Qué pasa: con el filtro Revolut, una transferencia ABANCA → Revolut de 100 € sale en la lista, pero el «Saldo» de abajo (pantalla principal y Movimientos) sigue en 0,00 €, y la fila muestra 100,00 € sin signo.
-- Qué quiero: con una cuenta filtrada, Saldo = ingresos − gastos + transferencias que entran − transferencias que salen en el periodo. Las filas de transferencia con signo: «+100,00 €» si entra en la cuenta filtrada, «−100,00 €» si sale. Ingresos y Gastos siguen sin contar transferencias. Con «Todas las cuentas» no cambia nada.
-- Archivos probables: pantalla principal (saldo inferior), movimientos_screen.dart, consultas de saldo.
-- Gravedad: media (no afecta a datos, pero confunde).

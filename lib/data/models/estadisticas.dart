@@ -14,12 +14,29 @@ import 'periodo.dart';
 // sencillos. Los importes son céntimos (int); los porcentajes se calculan
 // al final y solo se redondean al mostrarlos.
 
-/// Gastos e ingresos de un tramo, sin transferencias.
+/// Gastos e ingresos de un tramo.
+///
+/// Con todas las cuentas, las transferencias no cuentan (se anulan). Con
+/// una cuenta filtrada, lo que sale de ella por transferencias va en
+/// [gastos] y lo que le llega, en [ingresos]; [transferenciasSalientes] y
+/// [transferenciasEntrantes] dicen qué parte es.
 class Totales {
-  const Totales({this.gastos = 0, this.ingresos = 0});
+  const Totales({
+    this.gastos = 0,
+    this.ingresos = 0,
+    this.transferenciasSalientes = 0,
+    this.transferenciasEntrantes = 0,
+  }) : assert(transferenciasSalientes <= gastos),
+       assert(transferenciasEntrantes <= ingresos);
 
   final int gastos;
   final int ingresos;
+  final int transferenciasSalientes;
+  final int transferenciasEntrantes;
+
+  /// Solo lo gastado en categorías: para la media diaria y la proyección,
+  /// que miden lo que gastas y no lo que mueves entre tus cuentas.
+  int get gastosSinTransferencias => gastos - transferenciasSalientes;
 
   int get balance => ingresos - gastos;
   bool get estaVacio => gastos == 0 && ingresos == 0;
@@ -28,13 +45,25 @@ class Totales {
 
   @override
   bool operator ==(Object other) =>
-      other is Totales && other.gastos == gastos && other.ingresos == ingresos;
+      other is Totales &&
+      other.gastos == gastos &&
+      other.ingresos == ingresos &&
+      other.transferenciasSalientes == transferenciasSalientes &&
+      other.transferenciasEntrantes == transferenciasEntrantes;
 
   @override
-  int get hashCode => Object.hash(gastos, ingresos);
+  int get hashCode => Object.hash(
+    gastos,
+    ingresos,
+    transferenciasSalientes,
+    transferenciasEntrantes,
+  );
 
   @override
-  String toString() => 'Totales(gastos: $gastos, ingresos: $ingresos)';
+  String toString() =>
+      'Totales(gastos: $gastos, ingresos: $ingresos, '
+      'transferenciasSalientes: $transferenciasSalientes, '
+      'transferenciasEntrantes: $transferenciasEntrantes)';
 }
 
 /// Lo gastado en una categoría (archivada o no) en un tramo.

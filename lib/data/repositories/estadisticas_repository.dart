@@ -11,8 +11,12 @@ import '../models/estadisticas.dart';
 /// las estadísticas se actualizan solas.
 ///
 /// Reglas comunes:
-/// - Las transferencias no son ni gasto ni ingreso: nunca entran.
 /// - Con [cuentaId], solo los movimientos de esa cuenta.
+/// - Las transferencias, en los totales (gastos, ingresos y balance):
+///   - con todas las cuentas no cuentan (se anulan);
+///   - con una cuenta, lo que sale de ella es gasto y lo que le llega,
+///     ingreso (en [Totales] se ve qué parte es de transferencias).
+/// - El gasto por categoría y por día no tiene transferencias nunca.
 /// - Las categorías archivadas cuentan igual que las demás.
 class EstadisticasRepository {
   EstadisticasRepository(this._db);
@@ -21,7 +25,8 @@ class EstadisticasRepository {
 
   $MovimientosTable get _m => _db.movimientos;
 
-  /// Condiciones de fecha y cuenta, comunes a todas las consultas.
+  /// Condiciones de fecha y cuenta de las consultas de solo gastos e
+  /// ingresos (sin transferencias).
   Expression<bool> _filtro({
     DateTime? desde,
     DateTime? hasta,
@@ -40,34 +45,36 @@ class EstadisticasRepository {
   }
 
   /// Gastos e ingresos entre [desde] (incluido) y [hasta] (excluido). Sin
-  /// fechas, de siempre.
+  /// fechas, de siempre. Con [cuentaId], también sus transferencias.
   Stream<Totales> observarTotales({
     DateTime? desde,
     DateTime? hasta,
     int? cuentaId,
   }) {
+    final sumas = _SumasTotales(_m, cuentaId);
+    final consulta = _db.selectOnly(_m)
+      ..addColumns(sumas.columnas)
+      ..where(_filtroTotales(desde: desde, hasta: hasta, cuentaId: cuentaId));
+    return consulta.watchSingle().map(sumas.leer);
+  }
+
+  /// Movimientos que entran en los totales: gastos e ingresos y, con
+  /// [cuentaId], también las transferencias que salen de esa cuenta o le
+  /// llegan (en estas la cuenta puede ser la de destino).
+  Expression<bool> _filtroTotales({
+    DateTime? desde,
+    DateTime? hasta,
+    int? cuentaId,
+  }) {
     final m = _m;
-    final total = m.importe.sum();
-    final consulta = _db.selectOnly(m)
-      ..addColumns([m.tipo, total])
-      ..where(_filtro(desde: desde, hasta: hasta, cuentaId: cuentaId))
-      ..groupBy([m.tipo]);
-    return consulta.watch().map((filas) {
-      var gastos = 0;
-      var ingresos = 0;
-      for (final fila in filas) {
-        final importe = fila.read(total) ?? 0;
-        switch (fila.readWithConverter(m.tipo)) {
-          case TipoMovimiento.gasto:
-            gastos = importe;
-          case TipoMovimiento.ingreso:
-            ingresos = importe;
-          case _:
-            break;
-        }
-      }
-      return Totales(gastos: gastos, ingresos: ingresos);
-    });
+    return [
+      if (cuentaId == null)
+        m.tipo.isInValues([TipoMovimiento.gasto, TipoMovimiento.ingreso])
+      else
+        m.cuentaId.equals(cuentaId) | m.cuentaDestinoId.equals(cuentaId),
+      if (desde != null) m.fecha.isBiggerOrEqualValue(desde),
+      if (hasta != null) m.fecha.isSmallerThanValue(hasta),
+    ].reduce((a, b) => a & b);
   }
 
   /// Gasto por categoría, de mayor a menor. Incluye las archivadas.
@@ -113,33 +120,27 @@ class EstadisticasRepository {
     "strftime('$formato', \"movimientos\".\"fecha\", 'unixepoch', 'localtime')",
   );
 
-  /// Gastos e ingresos de cada mes entre [desde] y [hasta]. Las claves son
-  /// el día 1 de cada mes.
+  /// Gastos e ingresos de cada mes entre [desde] y [hasta], con la misma
+  /// regla que [observarTotales] (así cuadran con el resumen). Las claves
+  /// son el día 1 de cada mes.
   Stream<Map<DateTime, Totales>> observarPorMes({
     required DateTime desde,
     required DateTime hasta,
     int? cuentaId,
   }) {
-    final m = _m;
     final mes = _diaLocal('%Y-%m');
-    final total = m.importe.sum();
-    final consulta = _db.selectOnly(m)
-      ..addColumns([mes, m.tipo, total])
-      ..where(_filtro(desde: desde, hasta: hasta, cuentaId: cuentaId))
-      ..groupBy([mes, m.tipo]);
-    return consulta.watch().map((filas) {
-      final porMes = <DateTime, Totales>{};
-      for (final fila in filas) {
-        final partes = fila.read(mes)!.split('-');
-        final clave = DateTime(int.parse(partes[0]), int.parse(partes[1]));
-        final previo = porMes[clave] ?? Totales.cero;
-        final importe = fila.read(total) ?? 0;
-        porMes[clave] = fila.readWithConverter(m.tipo) == TipoMovimiento.gasto
-            ? Totales(gastos: importe, ingresos: previo.ingresos)
-            : Totales(gastos: previo.gastos, ingresos: importe);
-      }
-      return porMes;
-    });
+    final sumas = _SumasTotales(_m, cuentaId);
+    final consulta = _db.selectOnly(_m)
+      ..addColumns([mes, ...sumas.columnas])
+      ..where(_filtroTotales(desde: desde, hasta: hasta, cuentaId: cuentaId))
+      ..groupBy([mes]);
+    return consulta.watch().map(
+      (filas) => {
+        for (final fila in filas)
+          if (fila.read(mes)!.split('-') case [final a, final m])
+            DateTime(int.parse(a), int.parse(m)): sumas.leer(fila),
+      },
+    );
   }
 
   /// Gasto de cada día entre [desde] y [hasta] (para el gráfico pequeño).
@@ -182,5 +183,48 @@ class EstadisticasRepository {
       );
     }
     return consulta.watchSingle().map((fila) => fila.read(primero));
+  }
+}
+
+/// Las cuatro sumas de [Totales] en una sola consulta, cada una con su
+/// condición (`SUM(importe) FILTER (WHERE …)`).
+class _SumasTotales {
+  _SumasTotales($MovimientosTable m, int? cuentaId)
+    : _gastos = m.importe.sum(filter: m.tipo.equalsValue(TipoMovimiento.gasto)),
+      _ingresos = m.importe.sum(
+        filter: m.tipo.equalsValue(TipoMovimiento.ingreso),
+      ),
+      _salen = m.importe.sum(
+        filter:
+            m.tipo.equalsValue(TipoMovimiento.transferencia) &
+            (cuentaId == null
+                ? const Constant(false)
+                : m.cuentaId.equals(cuentaId)),
+      ),
+      // Lo que llega, en la divisa de destino (como el saldo de la cuenta).
+      _entran = coalesce([m.importeDestino, m.importe]).sum(
+        filter:
+            m.tipo.equalsValue(TipoMovimiento.transferencia) &
+            (cuentaId == null
+                ? const Constant(false)
+                : m.cuentaDestinoId.equals(cuentaId)),
+      );
+
+  final Expression<int> _gastos;
+  final Expression<int> _ingresos;
+  final Expression<int> _salen;
+  final Expression<int> _entran;
+
+  List<Expression<int>> get columnas => [_gastos, _ingresos, _salen, _entran];
+
+  Totales leer(TypedResult fila) {
+    final salen = fila.read(_salen) ?? 0;
+    final entran = fila.read(_entran) ?? 0;
+    return Totales(
+      gastos: (fila.read(_gastos) ?? 0) + salen,
+      ingresos: (fila.read(_ingresos) ?? 0) + entran,
+      transferenciasSalientes: salen,
+      transferenciasEntrantes: entran,
+    );
   }
 }

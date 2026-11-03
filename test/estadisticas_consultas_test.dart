@@ -32,7 +32,8 @@ void main() {
       .observarTotales(desde: octubre, hasta: noviembre, cuentaId: cuentaId)
       .first;
 
-  test('las transferencias no cuentan y se respeta la cuenta', () async {
+  test('transferencias: sin filtro no cuentan; con una cuenta, entran o '
+      'salen', () async {
     final dia = DateTime(2026, 10, 10, 12);
     await apuntar(
       db,
@@ -72,13 +73,25 @@ void main() {
       fecha: noviembre,
     );
 
+    // Todas las cuentas: la transferencia se anula (sale de una y entra en
+    // otra).
     expect(await totales(), const Totales(gastos: 1300, ingresos: 5000));
+    // Antes (fase 5) ABANCA daba gastos 1000 y Revolut ingresos 0: ahora
+    // la transferencia sale de ABANCA (gasto) y llega a Revolut (ingreso).
+    final abanca = await totales(cuentaId: 1);
     expect(
-      await totales(cuentaId: 1),
-      const Totales(gastos: 1000, ingresos: 5000),
+      abanca,
+      const Totales(
+        gastos: 3000,
+        ingresos: 5000,
+        transferenciasSalientes: 2000,
+      ),
     );
-    // La transferencia que llega a Revolut tampoco es un ingreso.
-    expect(await totales(cuentaId: 2), const Totales(gastos: 300));
+    expect(abanca.gastosSinTransferencias, 1000);
+    expect(
+      await totales(cuentaId: 2),
+      const Totales(gastos: 300, ingresos: 2000, transferenciasEntrantes: 2000),
+    );
 
     final categorias = await repo
         .observarGastoPorCategoria(
@@ -87,6 +100,7 @@ void main() {
           cuentaId: 2,
         )
         .first;
+    // El gasto por categoría nunca lleva transferencias.
     expect(categorias.single.categoria.nombre, 'Ocio');
     expect(categorias.single.centimos, 300);
   });

@@ -62,5 +62,8 @@ final movimientosPeriodoProvider = StreamProvider<List<MovimientoDetalle>>((
 final resumenPeriodoProvider = Provider<ResumenPeriodo?>((ref) {
   final movimientos = ref.watch(movimientosPeriodoProvider).value;
   if (movimientos == null) return null;
-  return ResumenPeriodo.calcular(movimientos);
+  return ResumenPeriodo.calcular(
+    movimientos,
+    cuentaId: ref.watch(cuentaFiltroProvider),
+  );
 });

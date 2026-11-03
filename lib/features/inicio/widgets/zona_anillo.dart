@@ -94,9 +94,14 @@ class ZonaAnillo extends ConsumerWidget {
                         key: const ValueKey('gastos'),
                         radio: d.radioAnillo,
                         grosor: d.grosorAnillo,
-                        secciones: _secciones(categorias, resumen),
+                        secciones: _secciones(
+                          categorias,
+                          resumen,
+                          colorTransferencias: context.colores.neutro,
+                        ),
                         ingresos: resumen?.ingresos ?? 0,
                         gastos: resumen?.gastos ?? 0,
+                        transferencias: resumen?.transferenciasSalientes ?? 0,
                         onTap: () => context.push('/movimientos'),
                       )
                     : AnilloPresupuesto(
@@ -135,11 +140,14 @@ class ZonaAnillo extends ConsumerWidget {
   }
 
   /// Secciones del anillo en el orden de las categorías (como los iconos).
-  /// Si hay gasto en alguna categoría archivada, se añade al final.
+  /// Si hay gasto en alguna categoría archivada, se añade al final. Y la
+  /// última, siempre, la de las transferencias que salen de la cuenta
+  /// filtrada (0 con todas las cuentas: no se pinta).
   static List<SeccionAnillo> _secciones(
     List<Categoria> categorias,
-    ResumenPeriodo? resumen,
-  ) {
+    ResumenPeriodo? resumen, {
+    required Color colorTransferencias,
+  }) {
     final porCategoria = resumen?.gastoPorCategoria ?? const <int, int>{};
     final ids = {for (final c in categorias) c.id};
     final archivadas = <int, Categoria>{
@@ -152,6 +160,10 @@ class ZonaAnillo extends ConsumerWidget {
     return [
       for (final c in [...categorias, ...archivadas.values])
         SeccionAnillo(color: Color(c.color), centimos: porCategoria[c.id] ?? 0),
+      SeccionAnillo(
+        color: colorTransferencias,
+        centimos: resumen?.transferenciasSalientes ?? 0,
+      ),
     ];
   }
 

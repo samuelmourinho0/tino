@@ -16,6 +16,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     required this.gasto,
     required this.ingreso,
     required this.transferencia,
+    required this.neutro,
     required this.aviso,
   });
 
@@ -31,6 +32,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     gasto: Color(0xFFE5484D),
     ingreso: Color(0xFF239A62),
     transferencia: marca,
+    neutro: Color(0xFFA0A6B2),
     aviso: Color(0xFFD98200),
   );
 
@@ -43,6 +45,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     gasto: Color(0xFFFF6B6F),
     ingreso: Color(0xFF3DD68C),
     transferencia: Color(0xFF9B9BFF),
+    neutro: Color(0xFFB9BEC8),
     aviso: Color(0xFFFFB224),
   );
 
@@ -57,6 +60,11 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
   final Color ingreso;
   final Color transferencia;
 
+  /// Gris claro para lo que no es de ninguna categoría (las transferencias
+  /// que salen de una cuenta, en el anillo y en estadísticas). Más claro
+  /// que el gris pizarra de la paleta, para no confundirlo con "Otros".
+  final Color neutro;
+
   /// Presupuesto al 80 % o más (ámbar). Pasarse usa [gasto] (rojo).
   final Color aviso;
 
@@ -70,6 +78,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     Color? gasto,
     Color? ingreso,
     Color? transferencia,
+    Color? neutro,
     Color? aviso,
   }) => ColoresTino(
     fondo: fondo ?? this.fondo,
@@ -80,6 +89,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     gasto: gasto ?? this.gasto,
     ingreso: ingreso ?? this.ingreso,
     transferencia: transferencia ?? this.transferencia,
+    neutro: neutro ?? this.neutro,
     aviso: aviso ?? this.aviso,
   );
 
@@ -97,6 +107,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
       gasto: Color.lerp(gasto, other.gasto, t)!,
       ingreso: Color.lerp(ingreso, other.ingreso, t)!,
       transferencia: Color.lerp(transferencia, other.transferencia, t)!,
+      neutro: Color.lerp(neutro, other.neutro, t)!,
       aviso: Color.lerp(aviso, other.aviso, t)!,
     );
   }

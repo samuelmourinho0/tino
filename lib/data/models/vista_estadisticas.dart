@@ -20,10 +20,13 @@ class FilaCategoria {
     this.diferencia,
   });
 
-  final Categoria categoria;
+  /// Null en la fila de las transferencias que salen de la cuenta filtrada.
+  final Categoria? categoria;
 
   /// Gastado en el periodo.
   final int centimos;
+
+  bool get esTransferencias => categoria == null;
 
   /// Parte del gasto total del periodo (0-100).
   final double porcentaje;
@@ -87,6 +90,28 @@ class ResumenEstadisticas {
         a.diferencia?.anterior ?? 0,
       );
     });
+
+    // Con una cuenta filtrada, lo que salió de ella por transferencias es
+    // parte de los gastos: va en su propia fila, al final, para no
+    // mezclarse con las categorías. Como ellas, sale también con 0 si en
+    // el periodo anterior sí hubo.
+    final salientes = totales.transferenciasSalientes;
+    final salientesAntes = anterior?.transferenciasSalientes ?? 0;
+    if (salientes > 0 || (hayComparativa && salientesAntes > 0)) {
+      filas.add(
+        FilaCategoria(
+          categoria: null,
+          centimos: salientes,
+          porcentaje: porcentajeDe(salientes, totales.gastos),
+          diferencia: hayComparativa
+              ? Diferencia(
+                  actualComparable?.transferenciasSalientes ?? 0,
+                  salientesAntes,
+                )
+              : null,
+        ),
+      );
+    }
 
     return ResumenEstadisticas(
       totales: totales,

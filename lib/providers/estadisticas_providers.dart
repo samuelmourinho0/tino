@@ -225,15 +225,17 @@ final mediaDiariaProvider = Provider.autoDispose<MediaDiariaEstadisticas?>((
       ? ref.watch(gastoPorDiaProvider(f(periodo.inicio, periodo.fin)))
       : null;
 
+  // La media y la proyección miden lo que gastas, no lo que mueves entre
+  // tus cuentas: sin transferencias aunque se filtre por una cuenta.
   return _cuandoCargue(
     () => MediaDiariaEstadisticas.calcular(
       periodo: periodo,
       ahora: ahora,
       plan: plan,
-      gastoComparable: _valor(comparable).gastos,
+      gastoComparable: _valor(comparable).gastosSinTransferencias,
       gastoAnteriorCompleto: anteriorCompleto == null
           ? null
-          : _valor(anteriorCompleto).gastos,
+          : _valor(anteriorCompleto).gastosSinTransferencias,
       primerMovimiento: _valor(primero),
       limiteGlobal: _valor(limite),
       gastoPorDia: porDia == null ? null : _valor(porDia),
