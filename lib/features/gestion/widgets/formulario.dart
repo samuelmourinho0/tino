@@ -11,10 +11,14 @@ class SeccionFormulario extends StatelessWidget {
     required this.titulo,
     required this.child,
     this.ayuda,
+    this.error,
   });
 
   final String titulo;
   final String? ayuda;
+
+  /// Si hay error, se muestra en rojo en lugar de la ayuda.
+  final String? error;
   final Widget child;
 
   @override
@@ -45,12 +49,15 @@ class SeccionFormulario extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: Padding(padding: const EdgeInsets.all(14), child: child),
           ),
-          if (ayuda != null)
+          if ((error ?? ayuda) case final texto?)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
               child: Text(
-                ayuda!,
-                style: TextStyle(fontSize: 13, color: colores.textoSuave),
+                texto,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: error != null ? colores.gasto : colores.textoSuave,
+                ),
               ),
             ),
         ],

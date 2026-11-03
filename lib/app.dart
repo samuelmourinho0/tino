@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/router.dart';
 import 'core/theme/tema_tino.dart';
+import 'features/recurrentes/generador_recurrentes.dart';
 
 /// Widget raíz: temas, idioma y navegación.
 class TinoApp extends StatelessWidget {
@@ -27,9 +28,14 @@ class TinoApp extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
 
       // Respeta el tamaño de letra del sistema, pero con un tope para que
-      // en pantallas pequeñas no se rompa el diseño.
-      builder: (context, child) =>
-          MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child!),
+      // en pantallas pequeñas no se rompa el diseño. Por encima de todo va
+      // el generador de recurrentes, que trabaja al abrir la app.
+      builder: (context, child) => GeneradorRecurrentes(
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: child!,
+        ),
+      ),
     );
   }
 }

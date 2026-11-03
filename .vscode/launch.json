@@ -1,0 +1,23 @@
+{
+  // Configuraciones de arranque de VS Code. Con este archivo, F5 lanza TINO
+  // directamente en el dispositivo elegido abajo a la derecha, sin preguntar
+  // qué depurador usar (da igual qué archivo tengas abierto).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "TINO",
+      "type": "dart",
+      "request": "launch",
+      "program": "lib/main.dart"
+    },
+    {
+      // Como en la versión final: más fluida, pero sin recarga en caliente.
+      // Solo funciona en un iPhone de verdad (no en el simulador).
+      "name": "TINO (release)",
+      "type": "dart",
+      "request": "launch",
+      "program": "lib/main.dart",
+      "flutterMode": "release"
+    }
+  ]
+}

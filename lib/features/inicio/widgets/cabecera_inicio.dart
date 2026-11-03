@@ -2,21 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/iconos.dart';
-import '../../../core/theme/colores_tino.dart';
+import '../../../data/models/periodo.dart';
+import '../../../data/repositories/ajustes_repository.dart';
 import '../../../providers/datos_providers.dart';
 import '../../../providers/periodo_providers.dart';
+import '../../../providers/presupuestos_providers.dart';
 import '../../../widgets/marca_tino.dart';
-import '../../../widgets/pulsable.dart';
-import '../../../widgets/selectores.dart';
+import 'chip_cuenta.dart';
 import 'menu_principal.dart';
 import 'selector_periodo.dart';
-import 'titulo_periodo.dart';
 
 /// Parte superior de la pantalla principal.
 ///
-///   [Cuenta ▾]        TINO        ☰
+///   [Cuenta ▾]        TINO      ◔  ☰
 ///   ‹          Octubre 2026 ▾          ›
+///
+/// ◔ enciende y apaga el modo presupuesto.
 class CabeceraInicio extends StatelessWidget {
   const CabeceraInicio({super.key});
 
@@ -41,15 +42,21 @@ class CabeceraInicio extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(maxWidth: anchoChip),
-                        child: const _ChipCuenta(),
+                        child: const ChipCuenta(),
                       ),
                     ),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: IconButton(
-                        tooltip: 'Menú',
-                        icon: const Icon(Icons.menu_rounded),
-                        onPressed: () => mostrarMenuPrincipal(context),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const _BotonPresupuesto(),
+                          IconButton(
+                            tooltip: 'Menú',
+                            icon: const Icon(Icons.menu_rounded),
+                            onPressed: () => mostrarMenuPrincipal(context),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -57,171 +64,53 @@ class CabeceraInicio extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(height: 44, child: _SelectorPeriodo()),
+          const SizedBox(height: 44, child: BarraPeriodo()),
         ],
       ),
     );
   }
 }
 
-/// Cuenta por la que se filtra ("Todas" o una concreta).
-class _ChipCuenta extends ConsumerWidget {
-  const _ChipCuenta();
+/// Interruptor del modo presupuesto. Solo tiene sentido viendo un mes:
+/// si estás en otro periodo, al encenderlo salta al mes.
+class _BotonPresupuesto extends ConsumerWidget {
+  const _BotonPresupuesto();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colores = context.colores;
-    final cuentaId = ref.watch(cuentaFiltroProvider);
-    final cuentas = ref.watch(cuentasProvider).value ?? const [];
-    final cuenta = cuentas.where((c) => c.id == cuentaId).firstOrNull;
-    final nombre = cuenta?.nombre ?? 'Todas';
+    final activo = ref.watch(mesPresupuestoProvider) != null;
+    final primario = Theme.of(context).colorScheme.primary;
 
-    Future<void> elegir() async {
-      final eleccion = await mostrarFiltroCuenta(
-        context,
-        seleccionadaId: cuentaId,
-      );
-      if (eleccion != null) {
-        ref.read(cuentaFiltroProvider.notifier).seleccionar(eleccion.cuentaId);
+    void alternar() {
+      HapticFeedback.selectionClick();
+      if (!activo && ref.read(periodoProvider).tipo != TipoPeriodo.mes) {
+        ref.read(periodoProvider.notifier).cambiarTipo(TipoPeriodo.mes);
       }
+      ref
+          .read(ajustesRepositoryProvider)
+          .guardar(ClavesAjustes.modoPresupuesto, activo ? '0' : '1');
     }
 
     return Semantics(
-      button: true,
-      label: 'Cuenta: ${cuenta?.nombre ?? 'todas las cuentas'}. Cambiar',
-      excludeSemantics: true,
-      child: Pulsable(
-        onTap: elegir,
-        // 44 pt de alto para tocar; la píldora visible es algo menor.
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
-              decoration: BoxDecoration(
-                color: cuenta == null
-                    ? colores.tarjeta
-                    : Color(cuenta.color).withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: cuenta == null ? colores.borde : Colors.transparent,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    cuenta == null
-                        ? Icons.account_balance_wallet_rounded
-                        : iconoDe(cuenta.icono),
-                    size: 17,
-                    color: cuenta == null
-                        ? colores.textoSuave
-                        : Color(cuenta.color),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      nombre,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: colores.textoSuave,
-                  ),
-                ],
-              ),
-            ),
-          ),
+      toggled: activo,
+      child: IconButton(
+        tooltip: 'Modo presupuesto',
+        isSelected: activo,
+        onPressed: alternar,
+        style: IconButton.styleFrom(
+          foregroundColor: activo ? primario : null,
+          backgroundColor: activo
+              ? primario.withValues(alpha: 0.14)
+              : Colors.transparent,
+        ),
+        icon: AnimatedRotation(
+          // Un cuarto de vuelta al encenderlo, como si el anillo girara.
+          turns: activo ? 0.25 : 0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          child: const Icon(Icons.donut_large_rounded),
         ),
       ),
-    );
-  }
-}
-
-/// ‹ Octubre 2026 ▾ ›  — las flechas cambian de periodo y el título abre
-/// la hoja para elegir día, semana, mes, año, todo o un rango.
-class _SelectorPeriodo extends ConsumerWidget {
-  const _SelectorPeriodo();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colores = context.colores;
-    final periodo = ref.watch(periodoProvider);
-    final notifier = ref.read(periodoProvider.notifier);
-    final navegable = periodo.esNavegable;
-
-    Widget flecha(IconData icono, String tooltip, VoidCallback accion) {
-      return AnimatedOpacity(
-        duration: const Duration(milliseconds: 200),
-        opacity: navegable ? 1 : 0,
-        child: IconButton(
-          tooltip: tooltip,
-          icon: Icon(icono),
-          color: colores.textoSuave,
-          onPressed: navegable
-              ? () {
-                  HapticFeedback.selectionClick();
-                  accion();
-                }
-              : null,
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        flecha(
-          Icons.chevron_left_rounded,
-          'Periodo anterior',
-          notifier.anterior,
-        ),
-        Expanded(
-          child: Semantics(
-            button: true,
-            label: 'Periodo: ${periodo.titulo()}. Cambiar',
-            excludeSemantics: true,
-            child: Pulsable(
-              escala: 0.96,
-              onTap: () => elegirPeriodo(context, ref),
-              child: SizedBox(
-                height: 44,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: TituloPeriodo(
-                        periodo: periodo,
-                        estilo: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.expand_more_rounded,
-                      size: 20,
-                      color: colores.textoSuave,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        flecha(
-          Icons.chevron_right_rounded,
-          'Periodo siguiente',
-          notifier.siguiente,
-        ),
-      ],
     );
   }
 }

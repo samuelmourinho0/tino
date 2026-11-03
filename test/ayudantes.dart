@@ -77,7 +77,9 @@ Future<void> apuntar(
   int importe, {
   int cuentaId = 1,
   int? categoriaId,
+  int? destinoId,
   String nota = '',
+  DateTime? fecha,
 }) => db
     .into(db.movimientos)
     .insert(
@@ -86,7 +88,8 @@ Future<void> apuntar(
         importe: importe,
         cuentaId: cuentaId,
         categoriaId: Value(categoriaId),
-        fecha: DateTime.now(),
+        cuentaDestinoId: Value(destinoId),
+        fecha: fecha ?? DateTime.now(),
         nota: Value(nota),
       ),
     );

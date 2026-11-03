@@ -6,6 +6,7 @@ import '../../../core/theme/colores_tino.dart';
 import '../../../data/models/periodo.dart';
 import '../../../providers/periodo_providers.dart';
 import '../../../widgets/pulsable.dart';
+import 'titulo_periodo.dart';
 
 /// Abre la hoja para elegir el tipo de periodo. Si se elige "Rango…",
 /// después abre el calendario para marcar las dos fechas.
@@ -184,6 +185,88 @@ class _OpcionPeriodo extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// ‹ Octubre 2026 ▾ ›  — las flechas cambian de periodo y el título abre
+/// la hoja para elegir día, semana, mes, año, todo o un rango.
+///
+/// Se usa en la pantalla principal y en la de estadísticas (el mismo
+/// periodoProvider).
+class BarraPeriodo extends ConsumerWidget {
+  const BarraPeriodo({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colores = context.colores;
+    final periodo = ref.watch(periodoProvider);
+    final notifier = ref.read(periodoProvider.notifier);
+    final navegable = periodo.esNavegable;
+
+    Widget flecha(IconData icono, String tooltip, VoidCallback accion) {
+      return AnimatedOpacity(
+        duration: const Duration(milliseconds: 200),
+        opacity: navegable ? 1 : 0,
+        child: IconButton(
+          tooltip: tooltip,
+          icon: Icon(icono),
+          color: colores.textoSuave,
+          onPressed: navegable
+              ? () {
+                  HapticFeedback.selectionClick();
+                  accion();
+                }
+              : null,
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        flecha(
+          Icons.chevron_left_rounded,
+          'Periodo anterior',
+          notifier.anterior,
+        ),
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: 'Periodo: ${periodo.titulo()}. Cambiar',
+            excludeSemantics: true,
+            child: Pulsable(
+              escala: 0.96,
+              onTap: () => elegirPeriodo(context, ref),
+              child: SizedBox(
+                height: 44,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: TituloPeriodo(
+                        periodo: periodo,
+                        estilo: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
+                      color: colores.textoSuave,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        flecha(
+          Icons.chevron_right_rounded,
+          'Periodo siguiente',
+          notifier.siguiente,
+        ),
+      ],
     );
   }
 }

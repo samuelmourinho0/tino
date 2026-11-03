@@ -81,11 +81,30 @@ class FilaMovimiento extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    subtitulo,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: colores.textoSuave),
+                  Row(
+                    children: [
+                      // Los apuntados por un recurrente llevan su icono.
+                      if (m.recurrenteId != null) ...[
+                        Icon(
+                          Icons.event_repeat_rounded,
+                          size: 14,
+                          color: colores.textoSuave,
+                          semanticLabel: 'Recurrente',
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          subtitulo,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colores.textoSuave,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

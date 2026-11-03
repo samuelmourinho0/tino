@@ -52,10 +52,11 @@ class Categorias extends Table {
   BoolColumn get archivada => boolean().withDefault(const Constant(false))();
 }
 
-/// Plantillas de movimientos que se repiten (alquiler, Spotify, la paga…).
+/// Plantillas de movimientos que se repiten (la nómina, Spotify, pasar
+/// dinero a la hucha…).
 ///
-/// Al abrir la app se generan los movimientos cuya [proximaFecha] ya haya
-/// pasado (fase 4).
+/// Al abrir la app se apuntan los movimientos cuya [proximaFecha] ya haya
+/// llegado y se avanza [proximaFecha] a la siguiente repetición.
 @DataClassName('Recurrente')
 class Recurrentes extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -70,11 +71,26 @@ class Recurrentes extends Table {
   IntColumn get categoriaId =>
       integer().nullable().references(Categorias, #id)();
   TextColumn get nota => text().withDefault(const Constant(''))();
+
+  /// Se repite cada [intervalo] días, semanas, meses o años.
   TextColumn get frecuencia => textEnum<Frecuencia>()();
+  IntColumn get intervalo => integer()
+      // ignore: recursive_getters (drift analiza este código, no lo ejecuta)
+      .check(intervalo.isBiggerOrEqualValue(1))
+      .withDefault(const Constant(1))();
+
+  /// Primera repetición de la serie. En los mensuales y anuales su día es
+  /// el que manda: si empieza un 31, en febrero se apunta el 28 y en marzo
+  /// vuelve al 31.
+  DateTimeColumn get fechaInicio => dateTime()();
+
+  /// Siguiente repetición que falta por apuntar.
   DateTimeColumn get proximaFecha => dateTime()();
 
-  /// Si se indica, deja de generar movimientos a partir de esta fecha.
+  /// Si se indica, la última repetición es como muy tarde este día.
   DateTimeColumn get fechaFin => dateTime().nullable()();
+
+  /// false = pausado: no se apunta nada hasta que se reactive.
   BoolColumn get activo => boolean().withDefault(const Constant(true))();
   DateTimeColumn get creadoEn => dateTime().withDefault(currentDateAndTime)();
 }
@@ -117,14 +133,34 @@ class Movimientos extends Table {
   DateTimeColumn get creadoEn => dateTime().withDefault(currentDateAndTime)();
 }
 
-/// Presupuestos mensuales. Con [categoriaId] nulo es el presupuesto global.
+/// Límites de gasto mensuales por categoría.
+///
+/// Un presupuesto puede cubrir varias categorías a la vez ("Ropa + Otros":
+/// 40 € entre las dos); cuáles son se guarda en [PresupuestoCategorias].
+/// El presupuesto global (para todos los gastos) va en Ajustes.
 @DataClassName('Presupuesto')
 class Presupuestos extends Table {
   IntColumn get id => integer().autoIncrement()();
-  IntColumn get categoriaId =>
-      integer().nullable().unique().references(Categorias, #id)();
+
+  /// Límite de cada mes (céntimos). Lo que sobra no pasa al siguiente.
   // ignore: recursive_getters (drift analiza este código, no lo ejecuta)
   IntColumn get importe => integer().check(importe.isBiggerThanValue(0))();
+  IntColumn get orden => integer().withDefault(const Constant(0))();
+}
+
+/// Qué categorías entran en cada presupuesto.
+///
+/// La clave primaria es la categoría: así una categoría solo puede estar en
+/// un presupuesto (si no, un mismo gasto contaría dos veces).
+@DataClassName('PresupuestoCategoria')
+class PresupuestoCategorias extends Table {
+  IntColumn get categoriaId =>
+      integer().references(Categorias, #id, onDelete: KeyAction.cascade)();
+  IntColumn get presupuestoId =>
+      integer().references(Presupuestos, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {categoriaId};
 }
 
 /// Tipos de cambio introducidos a mano (fase 7).

@@ -16,6 +16,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     required this.gasto,
     required this.ingreso,
     required this.transferencia,
+    required this.aviso,
   });
 
   /// Color de marca de TINO (índigo).
@@ -30,6 +31,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     gasto: Color(0xFFE5484D),
     ingreso: Color(0xFF239A62),
     transferencia: marca,
+    aviso: Color(0xFFD98200),
   );
 
   static const oscuro = ColoresTino(
@@ -41,6 +43,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     gasto: Color(0xFFFF6B6F),
     ingreso: Color(0xFF3DD68C),
     transferencia: Color(0xFF9B9BFF),
+    aviso: Color(0xFFFFB224),
   );
 
   final Color fondo;
@@ -54,6 +57,9 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
   final Color ingreso;
   final Color transferencia;
 
+  /// Presupuesto al 80 % o más (ámbar). Pasarse usa [gasto] (rojo).
+  final Color aviso;
+
   @override
   ColoresTino copyWith({
     Color? fondo,
@@ -64,6 +70,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     Color? gasto,
     Color? ingreso,
     Color? transferencia,
+    Color? aviso,
   }) => ColoresTino(
     fondo: fondo ?? this.fondo,
     tarjeta: tarjeta ?? this.tarjeta,
@@ -73,6 +80,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
     gasto: gasto ?? this.gasto,
     ingreso: ingreso ?? this.ingreso,
     transferencia: transferencia ?? this.transferencia,
+    aviso: aviso ?? this.aviso,
   );
 
   /// Mezcla dos juegos de colores; Flutter lo usa para animar el cambio
@@ -89,6 +97,7 @@ class ColoresTino extends ThemeExtension<ColoresTino> {
       gasto: Color.lerp(gasto, other.gasto, t)!,
       ingreso: Color.lerp(ingreso, other.ingreso, t)!,
       transferencia: Color.lerp(transferencia, other.transferencia, t)!,
+      aviso: Color.lerp(aviso, other.aviso, t)!,
     );
   }
 }

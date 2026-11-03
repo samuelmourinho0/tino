@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/database/app_database.dart';
+import 'enlaces.dart';
 import '../features/gestion/categorias_screen.dart';
 import '../features/gestion/cuentas_screen.dart';
 import '../features/gestion/editar_categoria_screen.dart';
+import '../features/estadisticas/estadisticas_screen.dart';
 import '../features/gestion/editar_cuenta_screen.dart';
 import '../features/inicio/inicio_screen.dart';
 import '../features/movimientos/movimientos_screen.dart';
 import '../features/nuevo_movimiento/nuevo_movimiento_screen.dart';
+import '../features/presupuestos/editar_presupuesto_screen.dart';
+import '../features/presupuestos/presupuestos_screen.dart';
+import '../features/recurrentes/editar_recurrente_screen.dart';
+import '../features/recurrentes/recurrentes_screen.dart';
 
 /// Rutas de la app.
 ///
@@ -19,6 +25,12 @@ import '../features/nuevo_movimiento/nuevo_movimiento_screen.dart';
 /// Las rutas van anidadas bajo '/': si se abre /nuevo directamente, debajo
 /// queda la pantalla principal y al cerrar se vuelve a ella.
 final appRouter = GoRouter(
+  // Enlaces tino://… (Atajos de iOS). iOS se los pasa enteros a Flutter
+  // ("tino://nuevo?categoria=Ocio") y go_router solo mira el path, que aquí
+  // está vacío: sin esto se abriría siempre la principal. Se traducen a la
+  // ruta interna (/nuevo?categoria=Ocio). Las rutas normales no cambian.
+  redirect: (context, state) =>
+      rutaParaEnlace(state.uri, actual: _rutaActual()),
   routes: [
     GoRoute(
       path: '/',
@@ -60,6 +72,10 @@ final appRouter = GoRouter(
           path: 'movimientos',
           builder: (context, state) => const MovimientosScreen(),
         ),
+        GoRoute(
+          path: 'estadisticas',
+          builder: (context, state) => const EstadisticasScreen(),
+        ),
         // Gestión. "nueva" va antes que ":id" para que no se tome como id.
         GoRoute(
           path: 'cuentas',
@@ -97,10 +113,66 @@ final appRouter = GoRouter(
             ),
           ],
         ),
+        // /presupuestos?mes=2026-10 → los de octubre (por defecto, este mes)
+        GoRoute(
+          path: 'presupuestos',
+          builder: (context, state) => PresupuestosScreen(
+            mes: _leerMes(state.uri.queryParameters['mes']),
+          ),
+          routes: [
+            GoRoute(
+              path: 'nuevo',
+              builder: (context, state) => const EditarPresupuestoScreen(),
+            ),
+            GoRoute(
+              path: 'global',
+              builder: (context, state) =>
+                  const EditarPresupuestoScreen(global: true),
+            ),
+            GoRoute(
+              path: ':id',
+              builder: (context, state) => EditarPresupuestoScreen(
+                presupuestoId: int.parse(state.pathParameters['id']!),
+              ),
+            ),
+          ],
+        ),
+        GoRoute(
+          path: 'recurrentes',
+          builder: (context, state) => const RecurrentesScreen(),
+          routes: [
+            GoRoute(
+              path: 'nuevo',
+              builder: (context, state) => const EditarRecurrenteScreen(),
+            ),
+            GoRoute(
+              path: ':id',
+              builder: (context, state) => EditarRecurrenteScreen(
+                recurrenteId: int.parse(state.pathParameters['id']!),
+              ),
+            ),
+          ],
+        ),
       ],
     ),
   ],
 );
+
+/// La ruta que se está viendo, o null al arrancar (aún no hay ninguna).
+Uri? _rutaActual() {
+  final actual = appRouter.routerDelegate.currentConfiguration;
+  return actual.isEmpty ? null : actual.uri;
+}
+
+/// "2026-10" → 1 de octubre de 2026. Null si no viene o no se entiende.
+DateTime? _leerMes(String? texto) {
+  final partes = texto?.split('-');
+  if (partes == null || partes.length != 2) return null;
+  final anio = int.tryParse(partes[0]);
+  final mes = int.tryParse(partes[1]);
+  if (anio == null || mes == null || mes < 1 || mes > 12) return null;
+  return DateTime(anio, mes);
+}
 
 /// La pantalla de añadir sube desde abajo, rápida (280 ms), como una hoja
 /// de iOS. Es más ágil que la transición estándar de pantalla completa.

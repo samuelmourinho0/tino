@@ -6,6 +6,7 @@ import '../core/theme/colores_tino.dart';
 import '../core/utils/dinero.dart';
 import '../core/utils/fechas.dart';
 import '../data/database/app_database.dart';
+import '../data/models/repeticion.dart';
 import '../providers/datos_providers.dart';
 import 'icono_circular.dart';
 import 'pulsable.dart';
@@ -255,19 +256,62 @@ class _SelectorCuenta extends ConsumerWidget {
 }
 
 /// Atajos (Hoy, Ayer, Anteayer) y un selector de fecha de estilo iOS.
-Future<DateTime?> mostrarSelectorFecha(BuildContext context, DateTime inicial) {
-  return showModalBottomSheet<DateTime>(
+///
+/// Con [atajos] se cambian los botones rápidos (una lista vacía los quita).
+Future<DateTime?> mostrarSelectorFecha(
+  BuildContext context,
+  DateTime inicial, {
+  String titulo = 'Fecha',
+  List<(String, DateTime)>? atajos,
+}) async {
+  final eleccion = await showModalBottomSheet<FechaYRepeticion>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _SelectorFecha(inicial: inicial),
+    builder: (_) =>
+        _SelectorFecha(inicial: inicial, titulo: titulo, atajos: atajos),
+  );
+  return eleccion?.fecha;
+}
+
+/// Fecha elegida y, si se pidió, cada cuánto se repite (null = no se
+/// repite).
+typedef FechaYRepeticion = ({DateTime fecha, Repeticion? repeticion});
+
+/// Como [mostrarSelectorFecha] pero con una fila "Repetir" debajo (para
+/// convertir lo que se apunta en un recurrente).
+Future<FechaYRepeticion?> mostrarSelectorFechaYRepeticion(
+  BuildContext context,
+  DateTime inicial,
+  Repeticion? repeticion,
+) {
+  return showModalBottomSheet<FechaYRepeticion>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _SelectorFecha(
+      inicial: inicial,
+      titulo: 'Fecha',
+      conRepeticion: true,
+      repeticionInicial: repeticion,
+    ),
   );
 }
 
 class _SelectorFecha extends StatefulWidget {
-  const _SelectorFecha({required this.inicial});
+  const _SelectorFecha({
+    required this.inicial,
+    required this.titulo,
+    this.atajos,
+    this.conRepeticion = false,
+    this.repeticionInicial,
+  });
 
   final DateTime inicial;
+  final String titulo;
+  final List<(String, DateTime)>? atajos;
+  final bool conRepeticion;
+  final Repeticion? repeticionInicial;
 
   @override
   State<_SelectorFecha> createState() => _SelectorFechaState();
@@ -275,15 +319,35 @@ class _SelectorFecha extends StatefulWidget {
 
 class _SelectorFechaState extends State<_SelectorFecha> {
   late DateTime _fecha = widget.inicial;
+  late Frecuencia? _frecuencia = widget.repeticionInicial?.frecuencia;
+
+  static const _frecuencias = [
+    (null, 'No'),
+    (Frecuencia.diaria, 'Diario'),
+    (Frecuencia.semanal, 'Semanal'),
+    (Frecuencia.mensual, 'Mensual'),
+    (Frecuencia.anual, 'Anual'),
+  ];
+
+  /// Cierra la hoja devolviendo [fecha] y la repetición elegida.
+  void _aceptar(DateTime fecha) {
+    final frecuencia = _frecuencia;
+    Navigator.pop<FechaYRepeticion>(context, (
+      fecha: fecha,
+      repeticion: frecuencia == null ? null : Repeticion(frecuencia),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
     final hoy = soloDia(DateTime.now());
-    final atajos = [
-      ('Hoy', hoy),
-      ('Ayer', DateTime(hoy.year, hoy.month, hoy.day - 1)),
-      ('Anteayer', DateTime(hoy.year, hoy.month, hoy.day - 2)),
-    ];
+    final atajos =
+        widget.atajos ??
+        [
+          ('Hoy', hoy),
+          ('Ayer', DateTime(hoy.year, hoy.month, hoy.day - 1)),
+          ('Anteayer', DateTime(hoy.year, hoy.month, hoy.day - 2)),
+        ];
     final media = MediaQuery.of(context);
     // En pantallas bajitas la rueda de fechas se hace algo más pequeña.
     final altoRueda = (media.size.height * 0.24).clamp(150.0, 216.0);
@@ -294,21 +358,22 @@ class _SelectorFechaState extends State<_SelectorFecha> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _TituloHoja('Fecha'),
-          Row(
-            children: [
-              for (final (i, (texto, fecha)) in atajos.indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: _BotonAtajo(
-                    texto: texto,
-                    seleccionado: mismoDia(fecha, _fecha),
-                    onTap: () => Navigator.pop(context, fecha),
+          _TituloHoja(widget.titulo),
+          if (atajos.isNotEmpty)
+            Row(
+              children: [
+                for (final (i, (texto, fecha)) in atajos.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _BotonAtajo(
+                      texto: texto,
+                      seleccionado: mismoDia(fecha, _fecha),
+                      onTap: () => _aceptar(fecha),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
+            ),
           SizedBox(
             height: altoRueda,
             child: CupertinoDatePicker(
@@ -318,6 +383,44 @@ class _SelectorFechaState extends State<_SelectorFecha> {
               onDateTimeChanged: (fecha) => setState(() => _fecha = fecha),
             ),
           ),
+          if (widget.conRepeticion) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.event_repeat_rounded,
+                    size: 18,
+                    color: context.colores.textoSuave,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Repetir',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: context.colores.textoSuave,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Row(
+              children: [
+                for (final (i, (frecuencia, texto))
+                    in _frecuencias.indexed) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  Expanded(
+                    child: _BotonAtajo(
+                      texto: texto,
+                      seleccionado: _frecuencia == frecuencia,
+                      onTap: () => setState(() => _frecuencia = frecuencia),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           const SizedBox(height: 8),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -326,7 +429,7 @@ class _SelectorFechaState extends State<_SelectorFecha> {
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
-            onPressed: () => Navigator.pop(context, _fecha),
+            onPressed: () => _aceptar(_fecha),
             child: const Text('Aceptar'),
           ),
         ],
@@ -359,11 +462,16 @@ class _BotonAtajo extends StatelessWidget {
           color: seleccionado ? primario : primario.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Text(
-          texto,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: seleccionado ? Colors.white : primario,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            texto,
+            maxLines: 1,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: seleccionado ? Colors.white : primario,
+            ),
           ),
         ),
       ),

@@ -20,6 +20,7 @@ part 'app_database.g.dart';
     Recurrentes,
     Movimientos,
     Presupuestos,
+    PresupuestoCategorias,
     TiposCambio,
     Ajustes,
   ],
@@ -30,8 +31,12 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? conexion]) : super(conexion ?? _abrirArchivo());
 
   /// Súbelo cada vez que cambien las tablas y añade la migración abajo.
+  ///
+  /// - 1: fases 1 a 3.
+  /// - 2: fase 4. Recurrentes con intervalo y fecha de inicio; presupuestos
+  ///   que pueden agrupar varias categorías.
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -39,6 +44,29 @@ class AppDatabase extends _$AppDatabase {
     onCreate: (migrator) async {
       await migrator.createAll();
       await insertarDatosIniciales(this);
+    },
+    // Se ejecuta al abrir una base de datos de una versión anterior (la
+    // que ya tienes en el iPhone). Tiene que conservar todos los datos.
+    onUpgrade: (migrator, desde, hasta) async {
+      if (desde < 2) {
+        // alterTable crea la tabla nueva, copia las filas y borra la vieja.
+        // Las columnas nuevas se rellenan: el intervalo con su valor por
+        // defecto (1) y la fecha de inicio con la próxima fecha.
+        await migrator.alterTable(
+          TableMigration(
+            recurrentes,
+            newColumns: [recurrentes.intervalo, recurrentes.fechaInicio],
+            columnTransformer: {
+              recurrentes.fechaInicio: recurrentes.proximaFecha,
+            },
+          ),
+        );
+        // En la versión 1 no había ninguna pantalla para crear
+        // presupuestos, así que la tabla está vacía y se puede rehacer.
+        await migrator.deleteTable('presupuestos');
+        await migrator.createTable(presupuestos);
+        await migrator.createTable(presupuestoCategorias);
+      }
     },
     beforeOpen: (detalles) async {
       // SQLite no comprueba las claves foráneas si no se le pide.

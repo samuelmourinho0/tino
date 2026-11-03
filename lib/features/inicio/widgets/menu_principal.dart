@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colores_tino.dart';
 
 /// Menú del botón ☰ de la pantalla principal. En las próximas fases se
-/// irán añadiendo presupuestos, recurrentes, estadísticas y ajustes.
+/// irán añadiendo los ajustes.
 Future<void> mostrarMenuPrincipal(BuildContext context) async {
   // La hoja devuelve la ruta elegida y se navega después de cerrarla.
   final ruta = await showModalBottomSheet<String>(
@@ -25,6 +25,24 @@ class _MenuPrincipal extends StatelessWidget {
       'Nueva transferencia',
       'Mover dinero entre tus cuentas',
       '/nuevo?tipo=transferencia',
+    ),
+    (
+      Icons.insights_rounded,
+      'Estadísticas',
+      'Comparativas, evolución y medias',
+      '/estadisticas',
+    ),
+    (
+      Icons.donut_large_rounded,
+      'Presupuestos',
+      'Límites al mes y avisos al 80 %',
+      '/presupuestos',
+    ),
+    (
+      Icons.event_repeat_rounded,
+      'Recurrentes',
+      'Nómina, suscripciones, ahorro…',
+      '/recurrentes',
     ),
     (
       Icons.account_balance_wallet_rounded,

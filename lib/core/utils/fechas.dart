@@ -10,6 +10,10 @@ import 'package:intl/intl.dart';
 DateTime soloDia(DateTime fecha) =>
     DateTime(fecha.year, fecha.month, fecha.day);
 
+/// Días que tiene un mes. El "día 0" del mes siguiente es el último de
+/// este, y DateTime ya sabe qué años son bisiestos.
+int diasDelMes(int anio, int mes) => DateTime(anio, mes + 1, 0).day;
+
 bool mismoDia(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 

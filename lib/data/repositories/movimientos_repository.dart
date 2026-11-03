@@ -25,6 +25,24 @@ class MovimientosRepository {
     int? cuentaId,
   }) {
     final m = _db.movimientos;
+    return _observar([
+      if (desde != null) m.fecha.isBiggerOrEqualValue(desde),
+      if (hasta != null) m.fecha.isSmallerThanValue(hasta),
+      if (cuentaId != null)
+        m.cuentaId.equals(cuentaId) | m.cuentaDestinoId.equals(cuentaId),
+    ]);
+  }
+
+  /// Los movimientos con estos ids que sigan existiendo.
+  Stream<List<MovimientoDetalle>> observarPorIds(Iterable<int> ids) =>
+      _observar([_db.movimientos.id.isIn(ids)]);
+
+  /// Movimientos con su cuenta, categoría y cuenta destino que cumplan
+  /// todas las [condiciones].
+  Stream<List<MovimientoDetalle>> _observar(
+    List<Expression<bool>> condiciones,
+  ) {
+    final m = _db.movimientos;
     // La tabla de cuentas aparece dos veces (origen y destino), así que la
     // segunda necesita un alias.
     final destino = _db.alias(_db.cuentas, 'destino');
@@ -34,13 +52,6 @@ class MovimientosRepository {
       leftOuterJoin(_db.categorias, _db.categorias.id.equalsExp(m.categoriaId)),
       leftOuterJoin(destino, destino.id.equalsExp(m.cuentaDestinoId)),
     ]);
-
-    final condiciones = <Expression<bool>>[
-      if (desde != null) m.fecha.isBiggerOrEqualValue(desde),
-      if (hasta != null) m.fecha.isSmallerThanValue(hasta),
-      if (cuentaId != null)
-        m.cuentaId.equals(cuentaId) | m.cuentaDestinoId.equals(cuentaId),
-    ];
     if (condiciones.isNotEmpty) {
       consulta.where(condiciones.reduce((a, b) => a & b));
     }

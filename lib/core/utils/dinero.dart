@@ -29,6 +29,15 @@ String formatearImporte(
   return '$signo$euros,$decimales\u00A0$simbolo';
 }
 
+/// Euros enteros, para etiquetas pequeñas: 4580 → "45 €", −1230 → "−12 €".
+///
+/// Redondea hacia el cero: nunca dice que te queda más de lo que hay.
+String formatearEurosEnteros(int centimos) {
+  final euros = centimos ~/ 100;
+  final signo = euros < 0 ? signoMenos : '';
+  return '$signo${agruparMiles(euros.abs().toString())}\u00A0€';
+}
+
 /// Inserta puntos cada tres cifras: `"1234567"` → `"1.234.567"`.
 String agruparMiles(String digitos) {
   final buffer = StringBuffer();

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
@@ -13,10 +14,15 @@ import '../../core/utils/fechas.dart';
 import '../../core/utils/texto.dart';
 import '../../core/constants/iconos.dart';
 import '../../data/database/app_database.dart';
+import '../../data/models/estado_presupuestos.dart';
+import '../../data/models/repeticion.dart';
 import '../../data/repositories/ajustes_repository.dart';
 import '../../providers/datos_providers.dart';
 import '../../providers/periodo_providers.dart';
+import '../../providers/presupuestos_providers.dart';
+import '../../providers/recurrentes_providers.dart';
 import '../../widgets/icono_circular.dart';
+import '../../widgets/progreso_presupuesto.dart';
 import '../../widgets/pulsable.dart';
 import '../../widgets/selectores.dart';
 import '../inicio/widgets/botones_principales.dart';
@@ -66,7 +72,8 @@ class NuevoMovimientoScreen extends ConsumerStatefulWidget {
   final int? categoriaId;
 
   /// Alternativa por nombre, para el enlace tino://nuevo?categoria=Ocio
-  /// (fase 6). No distingue mayúsculas ni tildes.
+  /// (fase 6). No distingue mayúsculas ni tildes. Si no existe (o está
+  /// archivada) se avisa y se sigue sin categoría.
   final String? categoriaNombre;
 
   /// Movimiento que se edita (ruta /movimiento/:id).
@@ -99,10 +106,19 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
   /// Cuenta destino de una transferencia elegida a mano.
   int? _cuentaDestinoId;
   DateTime _fecha = DateTime.now();
+
+  /// Si se repite (se guarda además como recurrente). Solo al apuntar uno
+  /// nuevo, no al editar.
+  Repeticion? _repeticion;
   bool _guardando = false;
 
   /// El movimiento tal como estaba antes de editarlo (para "Deshacer").
   Movimiento? _original;
+
+  /// Nombre de la categoría de un enlace que no se ha encontrado. Se
+  /// enseña unos segundos en la píldora de la categoría.
+  String? _categoriaNoEncontrada;
+  Timer? _temporizadorAviso;
 
   bool get _editando => widget.editarId != null;
 
@@ -116,6 +132,18 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     super.initState();
     final id = widget.editarId ?? widget.duplicarId;
     if (id != null) _cargar(id);
+    // En cuanto lleguen las categorías, se comprueba la del enlace.
+    // fireImmediately: también si ya estaban cargadas.
+    ref.listenManual(
+      categoriasProvider,
+      (_, categorias) => _comprobarCategoriaPorNombre(categorias.value),
+      fireImmediately: true,
+    );
+    // El aviso del movimiento anterior ("Gasto de… · Deshacer") se pasaría
+    // a esta pantalla y taparía el botón Guardar: se quita al entrar.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    });
   }
 
   /// Rellena el formulario con un movimiento guardado.
@@ -138,9 +166,44 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
 
   @override
   void dispose() {
+    _temporizadorAviso?.cancel();
     _nota.dispose();
     _focoNota.dispose();
     super.dispose();
+  }
+
+  /// Si se abrió con un nombre de categoría (desde un enlace) y no hay
+  /// ninguna activa con ese nombre, se olvida y se avisa unos segundos.
+  /// Nunca falla: se puede seguir apuntando y elegir la categoría a mano.
+  void _comprobarCategoriaPorNombre(List<Categoria>? categorias) {
+    final nombre = _categoriaNombre;
+    if (nombre == null || categorias == null) return;
+    if (_buscarPorNombre(categorias, nombre) != null) return;
+    // listenManual puede llamar aquí durante initState, donde no se puede
+    // usar setState: se espera al final del fotograma.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _categoriaNombre != nombre) return;
+      setState(() {
+        _categoriaNombre = null;
+        _categoriaNoEncontrada = nombre;
+      });
+      _temporizadorAviso?.cancel();
+      _temporizadorAviso = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => _categoriaNoEncontrada = null);
+      });
+    });
+  }
+
+  /// La categoría activa con ese nombre, sin importar mayúsculas ni
+  /// tildes (la misma regla que hace únicos los nombres).
+  static Categoria? _buscarPorNombre(
+    List<Categoria> categorias,
+    String nombre,
+  ) {
+    final buscado = normalizarTexto(nombre);
+    return categorias
+        .where((c) => normalizarTexto(c.nombre) == buscado)
+        .firstOrNull;
   }
 
   // ---------------------------------------------------------------------
@@ -161,10 +224,7 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     } else if (_categoriaId != null) {
       categoria = categorias.where((c) => c.id == _categoriaId).firstOrNull;
     } else if (_categoriaNombre != null) {
-      final buscado = normalizarTexto(_categoriaNombre!);
-      categoria = categorias
-          .where((c) => normalizarTexto(c.nombre) == buscado)
-          .firstOrNull;
+      categoria = _buscarPorNombre(categorias, _categoriaNombre!);
     }
 
     // Si hay categoría, el tipo lo marca ella (Nómina → ingreso).
@@ -282,8 +342,21 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
   }
 
   Future<void> _elegirFecha() async {
-    final elegida = await mostrarSelectorFecha(context, _fecha);
-    if (elegida != null) setState(() => _fecha = elegida);
+    if (_editando) {
+      final elegida = await mostrarSelectorFecha(context, _fecha);
+      if (elegida != null) setState(() => _fecha = elegida);
+      return;
+    }
+    final eleccion = await mostrarSelectorFechaYRepeticion(
+      context,
+      _fecha,
+      _repeticion,
+    );
+    if (eleccion == null) return;
+    setState(() {
+      _fecha = eleccion.fecha;
+      _repeticion = eleccion.repeticion;
+    });
   }
 
   void _importeNoValido() {
@@ -333,6 +406,9 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
 
     final movimientos = ref.read(movimientosRepositoryProvider);
     final ajustes = ref.read(ajustesRepositoryProvider);
+    final presupuestos = ref.read(presupuestosRepositoryProvider);
+    final recurrentes = ref.read(recurrentesRepositoryProvider);
+    final repeticion = _editando ? null : _repeticion;
     final messenger = ScaffoldMessenger.of(context);
     // El aviso se muestra en la pantalla de debajo (el ScaffoldMessenger es
     // de toda la app). En la principal va por encima de los botones − / +
@@ -361,7 +437,12 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
           ? s.destino?.id
           : null;
 
-      final String aviso;
+      // Cómo iban los presupuestos de ese mes antes de apuntar el gasto,
+      // para avisar si ahora cruza el 80 % o el 100 %.
+      final esGasto = s.tipo == TipoMovimiento.gasto && categoria != null;
+      final antes = esGasto ? await presupuestos.resumenDelMes(fecha) : null;
+
+      final String mensaje;
       final VoidCallback deshacer;
       if (original != null) {
         await movimientos.actualizar(
@@ -375,42 +456,70 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
             nota: _nota.text.trim(),
           ),
         );
-        aviso = 'Cambios guardados';
+        mensaje = 'Cambios guardados';
         deshacer = () => movimientos.actualizar(original);
       } else {
-        final id = await movimientos.insertar(
-          MovimientosCompanion.insert(
-            tipo: s.tipo,
-            importe: importe,
-            cuentaId: cuenta.id,
-            cuentaDestinoId: Value(destinoId),
-            categoriaId: Value(categoria?.id),
-            fecha: fecha,
-            nota: Value(_nota.text.trim()),
-          ),
+        final nuevo = MovimientosCompanion.insert(
+          tipo: s.tipo,
+          importe: importe,
+          cuentaId: cuenta.id,
+          cuentaDestinoId: Value(destinoId),
+          categoriaId: Value(categoria?.id),
+          fecha: fecha,
+          nota: Value(_nota.text.trim()),
         );
+        // Con "Repetir", además se crea el recurrente (este es el primero).
+        final id = repeticion == null
+            ? await movimientos.insertar(nuevo)
+            : await recurrentes.apuntarYRepetir(nuevo, repeticion);
         final cantidad = formatearImporte(importe);
-        aviso = switch (s.tipo) {
-          TipoMovimiento.gasto => 'Gasto de $cantidad en ${categoria?.nombre}',
+        final repite = repeticion == null
+            ? ''
+            : ' · se repite ${repeticion.texto.toLowerCase()}';
+        mensaje = switch (s.tipo) {
+          TipoMovimiento.gasto =>
+            'Gasto de $cantidad en ${categoria?.nombre}$repite',
           TipoMovimiento.ingreso =>
-            'Ingreso de $cantidad en ${categoria?.nombre}',
+            'Ingreso de $cantidad en ${categoria?.nombre}$repite',
           TipoMovimiento.transferencia =>
             'Transferencia de $cantidad de ${cuenta.nombre} a '
-                '${s.destino?.nombre}',
+                '${s.destino?.nombre}$repite',
         };
-        deshacer = () => movimientos.borrar(id);
+        // Deshacer quita el movimiento; el recurrente (si lo hay) también.
+        deshacer = () async {
+          final recurrenteId = (await movimientos.obtener(id))?.recurrenteId;
+          await movimientos.borrar(id);
+          if (repeticion != null && recurrenteId != null) {
+            await recurrentes.borrar(recurrenteId);
+          }
+        };
       }
+      final avisoPresupuesto = antes == null
+          ? null
+          : AvisoPresupuesto.alApuntar(
+              antes: antes,
+              despues: await presupuestos.resumenDelMes(fecha),
+              categoriaId: categoria!.id,
+            );
       await ajustes.guardar(ClavesAjustes.ultimaCuenta, '${cuenta.id}');
-      HapticFeedback.mediumImpact();
+      // Un toque más fuerte si te avisa de un presupuesto.
+      if (avisoPresupuesto == null) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.heavyImpact();
+      }
 
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             persist: false,
-            duration: const Duration(seconds: 4),
+            // Con aviso de presupuesto se deja más tiempo para leerlo.
+            duration: Duration(seconds: avisoPresupuesto == null ? 4 : 6),
             margin: margenAviso,
-            content: Text(aviso),
+            content: avisoPresupuesto == null
+                ? Text(mensaje)
+                : _ContenidoAviso(mensaje: mensaje, aviso: avisoPresupuesto),
             action: SnackBarAction(label: 'Deshacer', onPressed: deshacer),
           ),
         );
@@ -577,6 +686,10 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
                                   )
                                 : _PildoraCategoria(
                                     categoria: s.categoria,
+                                    aviso: _categoriaNoEncontrada == null
+                                        ? null
+                                        : 'No encuentro la categoría '
+                                              '«$_categoriaNoEncontrada»',
                                     onTap: _elegirCategoria,
                                   ),
                           ),
@@ -609,10 +722,21 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
                               onTap: _elegirCuenta,
                             ),
                           const SizedBox(width: 8),
+                          // Si se repite, el icono cambia (🔁) y se pinta
+                          // del color de la app.
                           ChipOpcion(
-                            icono: Icons.calendar_today_rounded,
+                            icono: _repeticion == null
+                                ? Icons.calendar_today_rounded
+                                : Icons.event_repeat_rounded,
+                            colorIcono: _repeticion == null
+                                ? null
+                                : Theme.of(context).colorScheme.primary,
                             texto: etiquetaDiaCorta(_fecha),
-                            etiqueta: 'Fecha: ${etiquetaDiaLarga(_fecha)}',
+                            etiqueta: [
+                              'Fecha: ${etiquetaDiaLarga(_fecha)}',
+                              if (_repeticion case final r?)
+                                'se repite ${r.texto.toLowerCase()}',
+                            ].join(', '),
                             anchoMaximoTexto: 80,
                             onTap: _elegirFecha,
                           ),
@@ -669,33 +793,87 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
   }
 }
 
+/// Aviso tras guardar un gasto que cruza el 80 % o el 100 % de un
+/// presupuesto: el mensaje normal y, debajo, el aviso con su icono.
+class _ContenidoAviso extends StatelessWidget {
+  const _ContenidoAviso({required this.mensaje, required this.aviso});
+
+  final String mensaje;
+  final AvisoPresupuesto aviso;
+
+  @override
+  Widget build(BuildContext context) {
+    // La SnackBar tiene el fondo al revés que la app (oscuro en modo claro
+    // y claro en modo oscuro), así que se usan los colores del otro modo.
+    final paleta = Theme.of(context).brightness == Brightness.light
+        ? ColoresTino.oscuro
+        : ColoresTino.claro;
+    final color = aviso.nivel == NivelPresupuesto.superado
+        ? paleta.gasto
+        : paleta.aviso;
+    return Row(
+      children: [
+        Icon(iconoNivel(aviso.nivel), color: color),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(mensaje),
+              const SizedBox(height: 2),
+              Text(
+                aviso.texto,
+                style: TextStyle(color: color, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Categoría elegida (o invitación a elegirla) encima del importe.
 class _PildoraCategoria extends StatelessWidget {
-  const _PildoraCategoria({required this.categoria, required this.onTap});
+  const _PildoraCategoria({
+    required this.categoria,
+    required this.onTap,
+    this.aviso,
+  });
 
   final Categoria? categoria;
   final VoidCallback onTap;
+
+  /// "No encuentro la categoría «X»": se enseña en lugar de "Sin
+  /// categoría" mientras no se elija ninguna.
+  final String? aviso;
 
   @override
   Widget build(BuildContext context) {
     final colores = context.colores;
     final c = categoria;
+    final avisoVisible = c == null ? aviso : null;
     return Semantics(
       button: true,
-      label: c == null ? 'Elegir categoría' : 'Categoría: ${c.nombre}. Cambiar',
+      label: c != null
+          ? 'Categoría: ${c.nombre}. Cambiar'
+          : [?avisoVisible, 'Elegir categoría'].join('. '),
       excludeSemantics: true,
       child: Pulsable(
         onTap: onTap,
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 200),
           child: Container(
-            key: ValueKey(c?.id),
+            key: ValueKey(c?.id ?? avisoVisible),
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.fromLTRB(4, 4, 14, 4),
             decoration: BoxDecoration(
-              color: c == null
-                  ? colores.tarjeta
-                  : Color(c.color).withValues(alpha: 0.12),
+              color: c != null
+                  ? Color(c.color).withValues(alpha: 0.12)
+                  : (avisoVisible != null
+                        ? colores.aviso.withValues(alpha: 0.14)
+                        : colores.tarjeta),
               borderRadius: BorderRadius.circular(22),
             ),
             child: Row(
@@ -705,9 +883,13 @@ class _PildoraCategoria extends StatelessWidget {
                   SizedBox.square(
                     dimension: 36,
                     child: Icon(
-                      Icons.grid_view_rounded,
+                      avisoVisible != null
+                          ? Icons.warning_rounded
+                          : Icons.grid_view_rounded,
                       size: 18,
-                      color: colores.textoSuave,
+                      color: avisoVisible != null
+                          ? colores.aviso
+                          : colores.textoSuave,
                     ),
                   )
                 else
@@ -720,12 +902,15 @@ class _PildoraCategoria extends StatelessWidget {
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    c?.nombre ?? 'Sin categoría',
-                    maxLines: 1,
+                    c?.nombre ?? avisoVisible ?? 'Sin categoría',
+                    // El aviso puede ocupar dos líneas (nombres largos).
+                    maxLines: avisoVisible != null ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: c == null ? colores.textoSuave : null,
+                      color: c == null && avisoVisible == null
+                          ? colores.textoSuave
+                          : null,
                     ),
                   ),
                 ),
