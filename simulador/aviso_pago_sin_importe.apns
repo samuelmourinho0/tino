@@ -1,0 +1,11 @@
+{
+  "Simulator Target Bundle": "com.samuelmourinho.tino",
+  "aps": {
+    "alert": {
+      "title": "Nuevo pago con Apple Pay en Bar Manolo",
+      "body": "¿En qué categoría? Toca para apuntarlo."
+    },
+    "sound": "default"
+  },
+  "tino_url": "tino://nuevo?nota=Bar%20Manolo&cuenta=Revolut"
+}

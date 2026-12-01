@@ -1,10 +1,12 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tino/core/router.dart';
 import 'package:tino/core/utils/dinero.dart';
 import 'package:tino/data/database/app_database.dart';
 import 'package:tino/data/models/periodo.dart';
 import 'package:tino/features/inicio/widgets/deslizador_periodo.dart';
+import 'package:tino/providers/periodo_providers.dart';
 
 import 'ayudantes.dart';
 
@@ -74,8 +76,18 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(mesAnterior.titulo()), findsOneWidget);
 
-      // Hoja de periodos: a semana y de vuelta a mes (sigue en el
-      // mes anterior), y la flecha devuelve al actual.
+      // Hoja de periodos: a semana y de vuelta a mes (sigue en el mismo
+      // mes). Se hace sobre un mes fijo para no depender del día en que
+      // se ejecuta el test: octubre de 2026 empieza en jueves, así que su
+      // primera semana cae casi entera dentro del mes (ver PENDIENTES.md,
+      // «Mes → Semana → Mes»).
+      final periodo = ProviderScope.containerOf(
+        tester.element(find.byType(DeslizadorPeriodo)),
+      ).read(periodoProvider.notifier);
+      final octubre = Periodo.de(TipoPeriodo.mes, DateTime(2026, 10, 15));
+      periodo.cambiar(octubre);
+      await esperar();
+      expect(find.text(octubre.titulo()), findsOneWidget);
       await tester.tap(find.bySemanticsLabel(RegExp(r'^Periodo:')));
       await esperar();
       expect(tester.takeException(), isNull);
@@ -85,8 +97,9 @@ void main() {
       await esperar();
       await tester.tap(find.text('Mes'));
       await esperar();
-      expect(find.text(mesAnterior.titulo()), findsOneWidget);
-      await tester.tap(find.byTooltip('Periodo siguiente'));
+      expect(find.text(octubre.titulo()), findsOneWidget);
+      // De vuelta al mes actual para el resto del test.
+      periodo.cambiar(mesActual);
       await esperar();
       expect(find.text(mesActual.titulo()), findsOneWidget);
 
@@ -176,6 +189,15 @@ void main() {
       await esperar();
       expect(mercadona, findsNWidgets(2));
       expect(tester.takeException(), isNull);
+
+      // --- Avisos de Apple Pay (☰) ------------------------------------
+      simularCanalAvisos(tester);
+      appRouter.go('/avisos');
+      await esperar();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Sin decidir'), findsOneWidget);
+      expect(find.text('Activar notificaciones'), findsOneWidget);
+      expect(find.text('Probar aviso'), findsOneWidget);
 
       await desmontarApp(tester);
     }, timeout: const Timeout(Duration(seconds: 90)));

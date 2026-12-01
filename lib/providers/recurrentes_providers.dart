@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/models/movimiento_detalle.dart';
@@ -7,6 +9,14 @@ import 'datos_providers.dart';
 
 final recurrentesRepositoryProvider = Provider(
   (ref) => RecurrentesRepository(ref.watch(baseDatosProvider)),
+);
+
+/// Se completa cuando ha terminado la primera generación de recurrentes
+/// tras abrir la app (bien o mal). Lo que deba esperar a que la base de
+/// datos esté lista y los recurrentes al día, como abrir un aviso de Apple
+/// Pay tocado con la app cerrada, espera a `.future`.
+final primeraGeneracionProvider = Provider<Completer<void>>(
+  (ref) => Completer<void>(),
 );
 
 final recurrentesProvider = StreamProvider<List<RecurrenteDetalle>>(

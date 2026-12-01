@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/router.dart';
 import 'core/theme/tema_tino.dart';
+import 'features/avisos/receptor_avisos.dart';
 import 'features/recurrentes/generador_recurrentes.dart';
 
 /// Widget raíz: temas, idioma y navegación.
@@ -15,6 +16,7 @@ class TinoApp extends StatelessWidget {
       title: 'TINO',
       debugShowCheckedModeBanner: false,
       routerConfig: appRouter,
+      scaffoldMessengerKey: mensajeroApp,
 
       // Modo claro u oscuro según el ajuste del iPhone.
       theme: TemaTino.claro(),
@@ -29,11 +31,14 @@ class TinoApp extends StatelessWidget {
 
       // Respeta el tamaño de letra del sistema, pero con un tope para que
       // en pantallas pequeñas no se rompa el diseño. Por encima de todo va
-      // el generador de recurrentes, que trabaja al abrir la app.
+      // el generador de recurrentes, que trabaja al abrir la app, y el
+      // receptor de los avisos de Apple Pay que se tocan.
       builder: (context, child) => GeneradorRecurrentes(
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.3,
-          child: child!,
+        child: ReceptorAvisos(
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: child!,
+          ),
         ),
       ),
     );

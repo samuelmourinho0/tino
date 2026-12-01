@@ -60,3 +60,18 @@ confunde), **baja** (caso raro o detalle).
 - **Archivo:** `lib/features/presupuestos/editar_presupuesto_screen.dart`
   (`_borrar`).
 - **Gravedad:** baja.
+
+## 5. Mes → Semana → Mes puede llevar al mes anterior
+
+- **Descripción:** Mes → Semana → Mes puede llevar al mes anterior cuando
+  el mes empieza en viernes, sábado o domingo. Al pasar de mes a semana se
+  elige la semana que contiene el día 1; si ese día cae en viernes, sábado
+  o domingo, la mayor parte de esa semana es del mes anterior, y al volver
+  a «Mes» se elige el mes que contiene la mitad de la semana.
+- **Cómo reproducirlo:** ir a noviembre de 2026 (el 1 es domingo) → hoja
+  de periodos → Semana (26 oct – 1 nov) → Mes: aparece «Octubre 2026». No
+  pasa con el mes actual, porque entonces se usa el día de hoy.
+- **Arreglo propuesto:** al pasar de mes a semana, elegir la semana que
+  contiene el día 4 (su jueves siempre cae dentro del mes).
+- **Archivo:** `lib/data/models/periodo.dart` (`Periodo.cambiarTipo`).
+- **Gravedad:** baja.

@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../core/utils/texto.dart';
 import '../database/app_database.dart';
 import '../models/movimiento_detalle.dart';
 
@@ -89,4 +90,34 @@ class MovimientosRepository {
   /// botón "Deshacer").
   Future<void> restaurar(Movimiento movimiento) =>
       _db.into(_db.movimientos).insert(movimiento);
+
+  /// Categoría que proponer para un gasto con esta [nota] (por ejemplo, el
+  /// comercio de un aviso de Apple Pay): la del gasto más reciente con la
+  /// misma nota, sin importar mayúsculas ni tildes. Null si no hay ninguno
+  /// o si su categoría ya está archivada o no es de gasto.
+  ///
+  /// SQLite no sabe quitar tildes, así que la comparación se hace aquí:
+  /// se leen los gastos con nota, del más reciente al más antiguo, y se
+  /// para en el primero que coincide.
+  Future<int?> categoriaSugeridaParaNota(String nota) async {
+    final buscada = normalizarNota(nota);
+    if (buscada.isEmpty) return null;
+    final m = _db.movimientos;
+    final c = _db.categorias;
+    final consulta =
+        _db.selectOnly(m).join([innerJoin(c, c.id.equalsExp(m.categoriaId))])
+          ..addColumns([m.nota, c.id, c.archivada, c.tipo])
+          ..where(
+            m.tipo.equalsValue(TipoMovimiento.gasto) & m.nota.equals('').not(),
+          )
+          ..orderBy([OrderingTerm.desc(m.fecha), OrderingTerm.desc(m.id)]);
+    for (final fila in await consulta.get()) {
+      if (normalizarNota(fila.read(m.nota)!) != buscada) continue;
+      final valida =
+          fila.read(c.archivada) == false &&
+          fila.readWithConverter(c.tipo) == TipoCategoria.gasto;
+      return valida ? fila.read(c.id) : null;
+    }
+    return null;
+  }
 }

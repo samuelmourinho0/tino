@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/calculadora_abierta.dart';
 import '../../core/theme/colores_tino.dart';
 import '../../core/utils/calculadora.dart';
 import '../../core/utils/dinero.dart';
@@ -64,6 +65,10 @@ class NuevoMovimientoScreen extends ConsumerStatefulWidget {
     this.categoriaNombre,
     this.editarId,
     this.duplicarId,
+    this.importeInicial,
+    this.importeNoValido = false,
+    this.notaInicial,
+    this.cuentaNombre,
   });
 
   final TipoMovimiento tipoInicial;
@@ -82,6 +87,23 @@ class NuevoMovimientoScreen extends ConsumerStatefulWidget {
   /// Movimiento del que se hace una copia con fecha de hoy
   /// (ruta /nuevo?duplicar=id).
   final int? duplicarId;
+
+  /// Importe ya escrito, en céntimos (enlace tino://nuevo?importe=12.50 o
+  /// aviso de Apple Pay).
+  final int? importeInicial;
+
+  /// El enlace traía un importe que no vale: se abre sin importe y se
+  /// avisa.
+  final bool importeNoValido;
+
+  /// Nota ya escrita (el comercio de un aviso de Apple Pay). Si no viene
+  /// categoría, se propone la del último gasto con la misma nota.
+  final String? notaInicial;
+
+  /// Cuenta por nombre (enlace ?cuenta=ABANCA), con la misma regla que
+  /// [categoriaNombre]. Si no existe o está archivada, se usa la cuenta de
+  /// siempre y se avisa.
+  final String? cuentaNombre;
 
   @override
   ConsumerState<NuevoMovimientoScreen> createState() =>
@@ -120,6 +142,18 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
   String? _categoriaNoEncontrada;
   Timer? _temporizadorAviso;
 
+  /// Avisos del enlace (importe que no vale, cuenta que no existe): se
+  /// enseñan juntos una sola vez, cuando ya se sabe si la cuenta existe.
+  bool _avisosEnlaceMostrados = false;
+
+  /// Lo que consulta el router para saber si puede sustituir esta
+  /// calculadora por la de un enlace: solo si apuntas uno nuevo y aún no
+  /// has escrito importe.
+  bool _estaVacia() =>
+      widget.editarId == null &&
+      widget.duplicarId == null &&
+      _calculadora.estaVacia;
+
   bool get _editando => widget.editarId != null;
 
   /// Solo al apuntar uno nuevo se vuelve a la pantalla principal, donde
@@ -132,6 +166,13 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     super.initState();
     final id = widget.editarId ?? widget.duplicarId;
     if (id != null) _cargar(id);
+    // Lo que trae un enlace o un aviso de Apple Pay. Nada se guarda hasta
+    // que pulses Guardar.
+    if (widget.importeInicial case final importe? when importe > 0) {
+      _calculadora.cargar(importe);
+    }
+    if (widget.notaInicial case final nota?) _nota.text = nota;
+    CalculadoraAbierta.registrar(_estaVacia);
     // En cuanto lleguen las categorías, se comprueba la del enlace.
     // fireImmediately: también si ya estaban cargadas.
     ref.listenManual(
@@ -144,6 +185,75 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
     });
+    // Cuenta del enlace, en cuanto lleguen las cuentas (va después del
+    // hideCurrentSnackBar para que sus avisos no se borren nada más salir).
+    ref.listenManual(
+      cuentasProvider,
+      (_, cuentas) => _comprobarCuentaPorNombre(cuentas.value),
+      fireImmediately: true,
+    );
+    _sugerirCategoria();
+  }
+
+  /// Si el enlace trae una cuenta por nombre, la elige; si no hay ninguna
+  /// activa con ese nombre, se queda la de siempre y se avisa. Después
+  /// enseña los avisos del enlace.
+  void _comprobarCuentaPorNombre(List<Cuenta>? cuentas) {
+    if (cuentas == null || _avisosEnlaceMostrados) return;
+    _avisosEnlaceMostrados = true;
+    final avisos = [
+      if (widget.importeNoValido) 'El importe del enlace no vale: escríbelo tú',
+    ];
+    if (widget.cuentaNombre case final nombre?) {
+      final buscado = normalizarTexto(nombre);
+      final cuenta = cuentas
+          .where((c) => normalizarTexto(c.nombre) == buscado)
+          .firstOrNull;
+      if (cuenta == null) {
+        avisos.add('No encuentro la cuenta «$nombre»');
+      } else {
+        _cuentaId ??= cuenta.id;
+      }
+    }
+    // listenManual puede llamar aquí durante initState: se espera al final
+    // del fotograma para repintar y enseñar el aviso.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {});
+      if (avisos.isEmpty) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(persist: false, content: Text(avisos.join('\n'))),
+        );
+    });
+  }
+
+  /// Con una nota y sin categoría (un aviso de Apple Pay con el comercio),
+  /// propone la categoría del último gasto con esa misma nota. Es solo una
+  /// propuesta: se puede cambiar antes de guardar.
+  Future<void> _sugerirCategoria() async {
+    final nota = widget.notaInicial;
+    if (nota == null ||
+        widget.categoriaId != null ||
+        widget.categoriaNombre != null ||
+        widget.editarId != null ||
+        widget.duplicarId != null) {
+      return;
+    }
+    final id = await ref
+        .read(movimientosRepositoryProvider)
+        .categoriaSugeridaParaNota(nota);
+    // Si mientras tanto ya has elegido algo (o cambiado a ingreso), manda
+    // lo tuyo.
+    if (id == null ||
+        !mounted ||
+        _categoriaId != null ||
+        _categoriaNombre != null ||
+        _tipo != TipoMovimiento.gasto) {
+      return;
+    }
+    setState(() => _categoriaId = id);
   }
 
   /// Rellena el formulario con un movimiento guardado.
@@ -167,6 +277,7 @@ class _NuevoMovimientoScreenState extends ConsumerState<NuevoMovimientoScreen> {
   @override
   void dispose() {
     _temporizadorAviso?.cancel();
+    CalculadoraAbierta.quitar(_estaVacia);
     _nota.dispose();
     _focoNota.dispose();
     super.dispose();

@@ -46,3 +46,25 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Añadido: lo típico de Flutter/iOS/macOS que faltaba arriba
+# (ios/.gitignore ya cubre Pods, .symlinks, ephemeral, Generated.xcconfig,
+# xcuserdata y DerivedData dentro de ios/).
+.flutter-plugins*
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/Generated.xcconfig
+xcuserdata/
+DerivedData/
+
+# Secretos y datos locales: nunca al repositorio
+.env
+.env.*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Ajustes locales de Claude Code (personales, no van al repositorio)
+.claude/settings.local.json

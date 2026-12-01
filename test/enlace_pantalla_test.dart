@@ -1,24 +1,9 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tino/data/repositories/categorias_repository.dart';
 import 'package:tino/features/inicio/inicio_screen.dart';
 import 'package:tino/features/nuevo_movimiento/nuevo_movimiento_screen.dart';
 
 import 'ayudantes.dart';
-
-/// Hace lo mismo que iOS al abrir un enlace tino://: manda la URL entera a
-/// Flutter por el canal de navegación (después del primer fotograma).
-Future<void> abrirEnlace(WidgetTester tester, String url) async {
-  final mensaje = SystemChannels.navigation.codec.encodeMethodCall(
-    MethodCall('pushRouteInformation', {'location': url, 'state': null}),
-  );
-  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-    SystemChannels.navigation.name,
-    mensaje,
-    (_) {},
-  );
-  await esperarEn(tester);
-}
 
 void main() {
   setUpAll(prepararTests);

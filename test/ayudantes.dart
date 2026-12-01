@@ -1,10 +1,12 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:tino/app.dart';
+import 'package:tino/core/avisos_pago.dart';
 import 'package:tino/core/router.dart';
 import 'package:tino/data/database/app_database.dart';
 import 'package:tino/providers/datos_providers.dart';
@@ -93,3 +95,73 @@ Future<void> apuntar(
         nota: Value(nota),
       ),
     );
+
+/// Hace lo mismo que iOS al abrir un enlace tino://: manda la URL entera a
+/// Flutter por el canal de navegación (después del primer fotograma).
+Future<void> abrirEnlace(WidgetTester tester, String url) async {
+  final mensaje = SystemChannels.navigation.codec.encodeMethodCall(
+    MethodCall('pushRouteInformation', {'location': url, 'state': null}),
+  );
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    SystemChannels.navigation.name,
+    mensaje,
+    (_) {},
+  );
+  await esperarEn(tester);
+}
+
+/// Hace de código Swift de los avisos de Apple Pay (canal "tino/avisos").
+/// Devuelve la lista de métodos que Dart va llamando.
+///
+/// [permiso] es lo que responde a estadoPermiso; pedirPermiso lo cambia a
+/// [trasPedir]. [pendiente] es el aviso tocado con la app cerrada, que se
+/// entrega una sola vez, como en Swift.
+List<String> simularCanalAvisos(
+  WidgetTester tester, {
+  String permiso = 'sinDecidir',
+  String trasPedir = 'activado',
+  Map<String, String>? pendiente,
+}) {
+  final llamadas = <String>[];
+  var estado = permiso;
+  var porEntregar = pendiente;
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    AvisosPago.canal,
+    (llamada) async {
+      llamadas.add(llamada.method);
+      switch (llamada.method) {
+        case 'estadoPermiso':
+          return estado;
+        case 'pedirPermiso':
+          return estado = trasPedir;
+        case 'probarAviso':
+          return estado == 'activado';
+        case 'obtenerPendiente':
+          final aviso = porEntregar;
+          porEntregar = null;
+          return aviso;
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      AvisosPago.canal,
+      null,
+    ),
+  );
+  return llamadas;
+}
+
+/// Hace lo mismo que Swift al tocar un aviso con la app abierta: llama a
+/// "abrirAviso" en Dart.
+Future<void> tocarAviso(WidgetTester tester, String id, String url) async {
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    AvisosPago.canal.name,
+    AvisosPago.canal.codec.encodeMethodCall(
+      MethodCall('abrirAviso', {'id': id, 'url': url}),
+    ),
+    (_) {},
+  );
+  await esperarEn(tester);
+}

@@ -1,0 +1,11 @@
+{
+  "Simulator Target Bundle": "com.samuelmourinho.tino",
+  "aps": {
+    "alert": {
+      "title": "Has gastado 12,50 € en Mercadona",
+      "body": "¿En qué categoría? Toca para apuntarlo."
+    },
+    "sound": "default"
+  },
+  "tino_url": "tino://nuevo?importe=12.50&nota=Mercadona&cuenta=ABANCA"
+}

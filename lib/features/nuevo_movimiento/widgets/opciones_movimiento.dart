@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/enlaces.dart' show largoMaximoNota;
 import '../../../core/theme/colores_tino.dart';
 import '../../../widgets/pulsable.dart';
 
@@ -88,7 +89,7 @@ class CampoNota extends StatelessWidget {
       focusNode: foco,
       textCapitalization: TextCapitalization.sentences,
       textInputAction: TextInputAction.done,
-      inputFormatters: [LengthLimitingTextInputFormatter(120)],
+      inputFormatters: [LengthLimitingTextInputFormatter(largoMaximoNota)],
       // Tocar fuera del campo cierra el teclado del sistema.
       onTapOutside: (_) => foco.unfocus(),
       style: const TextStyle(fontSize: 14),

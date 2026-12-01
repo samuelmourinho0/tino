@@ -56,6 +56,12 @@ class _MenuPrincipal extends StatelessWidget {
       'Iconos, colores y orden del anillo',
       '/categorias',
     ),
+    (
+      Icons.contactless_rounded,
+      'Avisos de Apple Pay',
+      'Te avisa al pagar para que lo apuntes',
+      '/avisos',
+    ),
   ];
 
   @override

@@ -54,6 +54,11 @@ class _GeneradorRecurrentesState extends ConsumerState<GeneradorRecurrentes>
       debugPrint('No se pudieron generar los recurrentes: $error');
     } finally {
       _generando = false;
+      // La primera vez, avisa de que los recurrentes ya están al día.
+      if (mounted) {
+        final primera = ref.read(primeraGeneracionProvider);
+        if (!primera.isCompleted) primera.complete();
+      }
     }
   }
 
